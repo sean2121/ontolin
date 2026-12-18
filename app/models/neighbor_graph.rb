@@ -25,14 +25,17 @@ class NeighborGraph
   attr_reader :label, :self_box, :above, :below, :out, :incoming, :paths, :height
 
   # instance: the terms above are classes this term is an instance of (drawn dashed), not its superclasses.
-  def initialize(label, above:, below:, out:, incoming:, instance: false)
+  # full: draw every term below and beside this one instead of cutting long lists short with "+N more".
+  def initialize(label, above:, below:, out:, incoming:, instance: false, full: false)
     @label = label
     @instance = instance
+    @full = full
+    @side_max = full ? [out.size, incoming.size, 1].max : SIDE_MAX
     @paths = []
     y = 6
     @above = rows(above, 1, y)
     y = @above.last.first.bottom + BUS * 2 + 10 if @above.any?
-    sides = [[out.size, incoming.size].max, SIDE_MAX].min
+    sides = [[out.size, incoming.size].max, @side_max].min
     zone = [sides * STEP - (STEP - BOX_H), 46].max
     w = (label.length * 9.5 + 44).clamp(BOX_W, 320)
     # Centered between the side terms, but never so far down that a large graph opens with it out of view.
@@ -40,13 +43,14 @@ class NeighborGraph
     @out = side(out, y, zone, right: true)
     @incoming = side(incoming, y, zone, right: false)
     y += zone
-    @below = rows(below, MAX_ROWS, y + BUS * 2 + 10)
+    @below = rows(below, full ? below.size : MAX_ROWS, y + BUS * 2 + 10)
     y = @below.last.first.bottom if @below.any?
     @height = y + 6
     join_rows
   end
 
   def instance? = @instance
+  def full? = @full
 
   private
 
@@ -64,7 +68,7 @@ class NeighborGraph
   end
 
   def side(rows, top, zone, right:)
-    items = rows.size > SIDE_MAX ? rows.first(SIDE_MAX - 1) + [rows.size - SIDE_MAX + 1] : rows
+    items = rows.size > @side_max ? rows.first(@side_max - 1) + [rows.size - @side_max + 1] : rows
     tall = items.size * STEP - (STEP - BOX_H)
     start = (self_box.cy - tall / 2.0).clamp(top, top + zone - tall) # beside this term, inside the zone
     items.each_with_index.map do |item, i|

@@ -6,12 +6,14 @@
       <span class="gl self"><%= graph.label %></span>
     <% elsif b.node %>
       <%= link_to b.node[:label], e_path(b.node[:id]), class: "gl node", title: b.node[:iri], draggable: false, data: { turbo_frame: "main" } %>
-    <% else %>
+    <% elsif graph.full? %>
       <span class="gl more">+<%= b.more %> more</span>
+    <% else %>
+      <%= link_to "+#{b.more} more", e_path(id, graph: "all"), class: "gl more", title: "Show all in the enlarged graph", draggable: false, data: { turbo_frame: "main" } %>
     <% end %>
   </foreignObject>
 <% end %>
-<section class="graph" aria-label="Graph" data-controller="graph" data-action="pointermove@window->graph#drag pointerup@window->graph#release keydown.esc@window->graph#shrink">
+<section class="graph<%= " large" if graph.full? %>" aria-label="Graph" data-controller="graph" data-action="pointermove@window->graph#drag pointerup@window->graph#release keydown.esc@window->graph#shrink">
   <div class="graph-view" data-graph-target="view" data-action="pointerdown->graph#grab click->graph#click wheel->graph#wheel:!passive">
   <svg data-graph-target="canvas" viewBox="0 0 <%= NeighborGraph::W %> <%= graph.height %>" role="img">
     <defs>

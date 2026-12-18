@@ -121,6 +121,21 @@ class PagesTest < ActionDispatch::IntegrationTest
     assert_select "#dlg-preferences select[name='props[0]'] option[selected]", "rdfs:label"
   end
 
+  test "a long list in the graph opens in full from its more box" do
+    File.write(File.join(@dir, "many.ttl"), <<~TTL)
+      @prefix : <http://ex.org/many#> . @prefix owl: <http://www.w3.org/2002/07/owl#> . @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+      :Named a owl:Class .
+      #{(1..12).map { |i| ":P#{i} a owl:Class ; rdfs:subClassOf :Named ." }.join("\n")}
+    TTL
+    get project_entity_path("many", ":Named")
+    assert_select ".graph a.gl.node", 8 # owl:Thing above, seven of the twelve below
+    assert_select ".graph.large", 0
+    assert_select ".graph a.gl.more[href=?]", project_entity_path("many", ":Named", graph: "all"), text: "+5 more"
+    get project_entity_path("many", ":Named", graph: "all")
+    assert_select ".graph.large a.gl.node", 13
+    assert_select ".graph .gl.more", 0
+  end
+
   test "an unknown prefix is reported on the page" do
     get project_entity_path("sample", "nope:X")
     assert_response :not_found

@@ -150,6 +150,7 @@ a.box:hover { border-color: var(--cobalt-ink); color: var(--cobalt-ink); }
 .graph .tip { fill: var(--cobalt-ink); }
 .graph .hollow { fill: var(--zone); stroke: var(--cobalt-ink); stroke-width: 1.2; }
 .graph .gl { display: block; box-sizing: border-box; height: 100%; padding: 0 10px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--cobalt-ink) 30%, var(--line)); background: var(--bg); color: var(--ink); text-align: center; font-weight: 500; font-size: 13px; line-height: 32px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.graph a.gl.more { color: var(--cobalt-ink); }
 .graph a.gl:hover { border-color: var(--cobalt-ink); color: var(--cobalt-ink); }
 .graph .gl.self { background: var(--cobalt); border-color: var(--cobalt); color: #fff; font: 600 16px/44px var(--display); }
 .graph .gl.more { background: none; border-style: dashed; color: var(--muted); font-weight: 400; }

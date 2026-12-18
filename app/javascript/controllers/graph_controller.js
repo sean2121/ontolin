@@ -31,7 +31,7 @@ export default class extends Controller {
   // Scrolls only while there is more graph in that direction; otherwise the page scrolls as usual.
   wheel(event) {
     const before = this.y
-    const hidden = this.canvasTarget.offsetHeight - this.viewTarget.clientHeight
+    const hidden = this.size.height - this.viewTarget.clientHeight
     if (hidden <= 0 || before > 0 || before < -hidden) return
     this.y = Math.min(0, Math.max(-hidden, before - event.deltaY))
     if (this.y !== before) { event.preventDefault(); this.show() }
@@ -41,12 +41,15 @@ export default class extends Controller {
   shrink() { this.element.classList.remove("large"); this.place(0, 0) }
 
   place(x, y, keep = 0) {
-    const view = this.viewTarget, canvas = this.canvasTarget
+    const view = this.viewTarget, canvas = this.size
     const within = (value, frame, size) => Math.min(frame - keep, Math.max(keep - size, value))
-    this.x = keep ? within(x, view.clientWidth, canvas.offsetWidth) : x
-    this.y = keep ? within(y, view.clientHeight, canvas.offsetHeight) : y
+    this.x = keep ? within(x, view.clientWidth, canvas.width) : x
+    this.y = keep ? within(y, view.clientHeight, canvas.height) : y
     this.show()
   }
+
+  // The drawing is an <svg>, which has no offsetWidth / offsetHeight.
+  get size() { return this.canvasTarget.getBoundingClientRect() }
 
   show() { this.canvasTarget.style.translate = `${this.x}px ${this.y}px` }
 }

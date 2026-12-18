@@ -1,7 +1,7 @@
 module ApplicationHelper
   # Terms are addressed by prefixed name; a full IRI (no declared prefix) cannot be a path segment.
-  def e_path(id)
-    id.include?("/") ? lookup_project_entities_path(current_project, term: id) : project_entity_path(current_project, id)
+  def e_path(id, **params)
+    id.include?("/") ? lookup_project_entities_path(current_project, term: id, **params) : project_entity_path(current_project, id, **params)
   end
 
   # Link to a term, shown in the main pane.

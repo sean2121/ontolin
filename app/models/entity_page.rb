@@ -25,9 +25,11 @@ class EntityPage
 
   attr_reader :e, :lang
 
-  def initialize(entity, lang)
+  # full_graph: the graph draws every neighbor (opened from its "+N more" box).
+  def initialize(entity, lang, full_graph: false)
     @e = entity
     @lang = lang
+    @full_graph = full_graph
   end
 
   def id = e[:id]
@@ -80,7 +82,7 @@ class EntityPage
     above = individual? && !class? && !concept? ? types : parents
     links = e[:links] || { out: [], in: [] }
     return if above.empty? && children.empty? && links[:out].empty? && links[:in].empty?
-    NeighborGraph.new(label, above: above, below: children, out: links[:out], incoming: links[:in], instance: above.equal?(types) || (individual? && !class? && !concept?))
+    NeighborGraph.new(label, above: above, below: children, out: links[:out], incoming: links[:in], instance: above.equal?(types) || (individual? && !class? && !concept?), full: @full_graph)
   end
 
   def domain = nodes_where { |p| domain?(p) }
