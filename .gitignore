@@ -1,0 +1,10 @@
+.env
+# Ontologies are local working data; only the folder is kept.
+/data/*
+!/data/.keep
+*.tmp
+/log/*
+/tmp/*
+/storage/*
+/public/assets
+/.bundle

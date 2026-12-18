@@ -1,0 +1,154 @@
+<%= turbo_frame_tag "main", data: { turbo_action: "advance" } do %>
+  <% p = @page %>
+  <%= tag.div hidden: true, data: { outline_target: "here", id: p.id, tab: p.tab, path: p.path.map { |n| n[:id] }.to_json, reveal: (@reveal ? "1" : nil) } %>
+  <% parents = p.parents; children = p.children; domain = p.domain; range = p.range %>
+  <article class="entity">
+    <nav class="crumbs">
+      <% if p.path.any? %>
+        <% p.path.each do |n| %><span><%= ref(n) %><i>/</i></span><% end %>
+      <% else %>
+        <span><%= p.kinds.first&.tr("_", " ") || "term" %></span>
+      <% end %>
+    </nav>
+
+    <div class="title-row">
+      <div>
+        <h1><%= p.label %></h1>
+        <div class="meta">
+          <% if p.id != p.label %><code><%= p.id %></code><% end %>
+          <% p.kinds.each do |k| %><span class="kind <%= k.include?("property") ? "property" : k %>"><%= p.kind_name(k) %></span><% end %>
+        </div>
+        <p class="iri"><%= p.iri %></p>
+      </div>
+      <% if p.thing? %>
+        <div class="toolbar"><button popovertarget="dlg-child">Subclass</button></div>
+      <% elsif !p.builtin? %>
+        <div class="toolbar">
+          <% if p.class? || p.concept? %><button popovertarget="dlg-child"><%= p.class? ? "Subclass" : "Narrower" %></button><% end %>
+          <button popovertarget="dlg-rename">Rename</button>
+          <%= button_to "Delete", project_review_path(current_project), class: "danger",
+                params: { op: { action: "delete_entity", subject: p.id }, summary: "Delete #{p.label} and every triple that mentions it." } %>
+        </div>
+      <% end %>
+    </div>
+
+    <% if p.builtin? %><p class="note"><%= p.builtin_text %></p><% end %>
+
+    <% if (graph = p.graph) %>
+      <%= render "graph", graph: graph %>
+    <% end %>
+
+    <% if p.property? && !p.builtin? %>
+      <section class="diagram signature" aria-label="Domain and range">
+        <div class="stack">
+          <% if domain.any? %>
+            <% domain.each do |n| %><%= ref(n, "box") %><% end %>
+          <% else %>
+            <span class="box ghost">any</span>
+          <% end %>
+        </div>
+        <div class="arrow"><span><%= p.label %></span></div>
+        <div class="stack">
+          <% if range.any? %>
+            <% range.each do |n| %>
+              <% if n[:id].start_with?("xsd:") %><span class="box"><code><%= n[:id] %></code></span><% else %><%= ref(n, "box") %><% end %>
+            <% end %>
+          <% else %>
+            <span class="box ghost">any</span>
+          <% end %>
+        </div>
+        <div class="sig-tools">
+          <button class="link" popovertarget="dlg-domain">Change domain</button>
+          <button class="link" popovertarget="dlg-range">Change range</button>
+        </div>
+      </section>
+    <% end %>
+
+    <%# Two panels, as in Protégé: what is said about the term, and how it is defined and used. %>
+    <%
+      group = lambda do |name, items, title: nil, &row|
+        next if items.empty?
+        concat(tag.details(class: "group", open: items.size <= EntityPage::OPEN_UP_TO) do
+          concat tag.summary(safe_join([tag.span(class: "caret"), name, " ", tag.span(items.size, class: "count")]), title: title)
+          concat tag.ul(safe_join(items.map { |item| tag.li(row.call(item)) }))
+        end)
+      end
+    %>
+    <div class="panels">
+      <section class="panel">
+        <h2>Annotations<% unless p.builtin? %><button class="link panel-add" popovertarget="dlg-annotation">Add</button><% end %></h2>
+        <% if p.annotations.empty? %><p class="muted">No annotations.</p><% end %>
+        <%# Each value is edited and removed on its own row, under the property it is stated with. %>
+        <% edited = [] %>
+        <% icon = ->(d) { tag.svg(tag.path(d: d), viewBox: "0 0 16 16", width: 14, height: 14, aria: { hidden: true }) } %>
+        <% p.annotations.each do |prop, name, terms| %>
+          <% group.call(name, terms, title: prop) do |t|
+               next term(t) if p.builtin?
+               edited << [prop, t]
+               value = { subject: p.id, property: prop, text: t[:literal], lang: t[:lang] }
+               safe_join([term(t), tag.span(class: "row-tools") do
+                 safe_join([tag.button(icon.call("M11.3 2.6l2.1 2.1L5.2 12.9l-2.8.7.7-2.8z"), type: "button", class: "link", title: "Edit", aria: { label: "Edit" }, popovertarget: "dlg-annotation-#{edited.size}"),
+                            button_to(project_review_path(current_project), class: "link danger", title: "Remove", aria: { label: "Remove" },
+                                      params: { op: value.merge(action: "remove_annotation"), summary: "Remove this #{prop} from #{p.label}." }) { icon.call("M4 4l8 8M12 4l-8 8") }])
+               end])
+             end %>
+        <% end %>
+      </section>
+
+      <section class="panel">
+        <h2>Description</h2>
+        <% if p.class? && !p.thing? %>
+          <% group.call("Equivalent to", p.axioms[:equivalent_to]) { |tokens| expr(tokens) } %>
+          <% group.call("SubClass of", p.subclass_of) { |tokens| expr(tokens) } %>
+          <% group.call("Disjoint with", p.axioms[:disjoint_with]) { |tokens| expr(tokens) } %>
+        <% end %>
+        <% if p.concept? %>
+          <% group.call("Broader", parents, title: "skos:broader") { |n| ref(n) } %>
+          <% group.call("Narrower", children, title: "skos:narrower") { |n| ref(n) } %>
+        <% end %>
+        <% if p.builtin? %>
+          <% group.call(p.thing? ? "Top-level classes" : "Top-level properties", children) { |n| ref(n) } %>
+        <% end %>
+        <% if p.class? && !p.thing? %>
+          <% group.call("Properties", p.props, title: "Properties whose domain is this class or one of its superclasses") { |pr| prop_row(pr) } %>
+        <% end %>
+        <% p.relations.each { |prop, name, terms| group.call(name, terms, title: prop) { |t| term(t) } } %>
+        <% p.incoming.each { |prop, name, terms| group.call(name, terms, title: prop) { |t| term(t) } } %>
+        <% p.referenced_by.each { |prop, nodes| group.call("Referenced by (#{prop.delete_prefix(":")})", nodes, title: "Terms that point here through #{prop}") { |n| ref(n) } } %>
+        <% if p.description_empty? %><p class="muted">Nothing stated yet.</p><% end %>
+      </section>
+    </div>
+  </article>
+
+  <%# Edit dialogs: each posts one op, which comes back as a diff to approve. %>
+  <%
+    subject = { "op[subject]" => p.id }
+    long = %w[skos:definition rdfs:comment dcterms:description skos:scopeNote]
+    lang = ->(value) { { name: "op[lang]", label: "Language", value: value, short: true } }
+  %>
+  <% unless p.builtin? %>
+    <%= render "shared/dialog", id: "dlg-rename", title: "Rename #{p.id}", url: project_review_path(current_project), hidden: subject.merge("op[action]" => "rename"),
+          fields: [{ name: "op[target]", label: "New id", value: p.id.delete_prefix(":"), required: true }] %>
+    <%= render "shared/dialog", id: "dlg-annotation", title: "Add annotation", url: project_review_path(current_project), hidden: subject.merge("op[action]" => "add_annotation"),
+          fields: [{ name: "op[property]", label: "Property", options: EntityPage::ANNOTATION_PROPS, value: p.concept? ? "skos:prefLabel" : "rdfs:label" },
+                   { name: "op[text]", label: "Value", multiline: true, required: true }, lang.call(p.lang)] %>
+    <% edited.each.with_index(1) do |(prop, t), i| %>
+      <%= render "shared/dialog", id: "dlg-annotation-#{i}", title: "Edit #{prop}", url: project_review_path(current_project),
+            hidden: subject.merge("op[action]" => "replace_annotation", "op[property]" => prop, "op[old_text]" => t[:literal], "op[old_lang]" => t[:lang]),
+            fields: [{ name: "op[text]", label: "Value", value: t[:literal], multiline: long.include?(prop) || t[:literal].include?("\n"), required: true }, lang.call(t[:lang])] %>
+    <% end %>
+  <% end %>
+  <% if p.class? || p.concept? %>
+    <%= render "shared/dialog", id: "dlg-child", url: project_review_path(current_project),
+          title: p.class? ? "New subclass of #{p.label}" : "New narrower concept under #{p.label}",
+          hidden: { "op[action]" => p.class? ? "add_class" : "add_concept", "op[target]" => p.id },
+          fields: [{ name: "op[subject]", label: "Id", placeholder: "UpperCamelCase", required: true },
+                   { name: "op[text]", label: "Label" }, { name: "op[lang]", label: "Language", value: p.lang, short: true }] %>
+  <% end %>
+  <% if p.property? && !p.builtin? %>
+    <%= render "shared/dialog", id: "dlg-domain", title: "Set domain", url: project_review_path(current_project), hidden: subject.merge("op[action]" => "set_domain"),
+          fields: [{ name: "op[domain]", label: "Class", value: domain.first&.dig(:id), required: true }] %>
+    <%= render "shared/dialog", id: "dlg-range", title: "Set range", url: project_review_path(current_project), hidden: subject.merge("op[action]" => "set_range"),
+          fields: [{ name: "op[range]", label: "Class or datatype (e.g. xsd:date)", value: range.first&.dig(:id), required: true }] %>
+  <% end %>
+<% end %>

@@ -1,0 +1,41 @@
+<%# One term and the terms around it, as SVG. Positions come from NeighborGraph. %>
+<%# Boxes and property names are HTML inside the SVG, so they are ordinary links and long names are cut with an ellipsis. %>
+<% box = lambda do |b, css = nil| %>
+  <foreignObject x="<%= b.x %>" y="<%= b.y %>" width="<%= b.w %>" height="<%= b.h %>">
+    <% if css == "self" %>
+      <span class="gl self"><%= graph.label %></span>
+    <% elsif b.node %>
+      <%= link_to b.node[:label], e_path(b.node[:id]), class: "gl node", title: b.node[:iri], draggable: false, data: { turbo_frame: "main" } %>
+    <% else %>
+      <span class="gl more">+<%= b.more %> more</span>
+    <% end %>
+  </foreignObject>
+<% end %>
+<section class="graph" aria-label="Graph" data-controller="graph" data-action="pointermove@window->graph#drag pointerup@window->graph#release keydown.esc@window->graph#shrink">
+  <div class="graph-view" data-graph-target="view" data-action="pointerdown->graph#grab click->graph#click wheel->graph#wheel:!passive">
+  <svg data-graph-target="canvas" viewBox="0 0 <%= NeighborGraph::W %> <%= graph.height %>" role="img">
+    <defs>
+      <marker id="g-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path class="tip" d="M0,0 L10,5 L0,10 z"/></marker>
+      <marker id="g-isa" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="7" markerHeight="7" orient="auto"><path class="hollow" d="M1,1 L11,6 L1,11 z"/></marker>
+    </defs>
+    <g class="<%= "instance" if graph.instance? %>">
+      <% graph.paths.each do |d| %><path class="edge" d="<%= d %>"/><% end %>
+      <% graph.heads.each do |d| %><path class="edge" d="<%= d %>" marker-end="url(#g-isa)"/><% end %>
+    </g>
+    <% (graph.out + graph.incoming).each do |link| %>
+      <path class="edge" d="<%= link.path %>" marker-end="url(#g-arrow)"/>
+      <% if link.prop %>
+        <foreignObject x="<%= link.label_x %>" y="<%= link.label_y %>" width="<%= NeighborGraph::LEAD - 14 %>" height="18">
+          <%= link_to link.prop[:label], e_path(link.prop[:id]), class: "prop", title: link.prop[:iri], draggable: false, data: { turbo_frame: "main" } %>
+        </foreignObject>
+      <% end %>
+      <% box.call(link.box) %>
+    <% end %>
+    <% (graph.above + graph.below).flatten.each { |b| box.call(b) } %>
+    <% box.call(graph.self_box, "self") %>
+  </svg>
+  </div>
+  <button type="button" class="graph-size" data-action="graph#enlarge" title="Enlarge / restore (Esc)" aria-label="Enlarge the graph">
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M9.5 2H14v4.5M14 2 9 7M6.5 14H2V9.5M2 14l5-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </button>
+</section>

@@ -1,0 +1,49 @@
+# Access to the open project and how its terms are displayed, shared by the HTML and JSON controllers.
+module OntologyContext
+  extend ActiveSupport::Concern
+
+  # Edits read the current graph and swap in a new one; one at a time.
+  WRITE_LOCK = Mutex.new
+
+  private
+
+  def data_dir = Rails.configuration.x.data_dir
+
+  def project_names = Ontolin::Project.list(data_dir)
+
+  # The project named in the URL: /projects/:id, or /projects/:project_id/... for what belongs to it.
+  def project_name = params[:project_id] || (params[:id] if controller_name == "projects")
+
+  def current_project
+    @current_project ||= Ontolin::Project.open(data_dir, project_name)
+  end
+
+  # Language used to pick labels: the browser's first preference.
+  def ui_lang
+    request.headers["Accept-Language"].to_s[/\A[A-Za-z]{2,3}/]&.downcase || "en"
+  end
+
+  # "name" shows prefixed names (as Protégé does), "label" shows labels.
+  def render_mode = "name"
+
+  # Annotation properties labels are taken from, in order; nil means the default (skos:prefLabel, rdfs:label).
+  def label_props = nil
+
+  def ontology_view
+    Ontolin::View.new(current_project, lang: ui_lang, render: render_mode, label_props: label_props)
+  end
+
+  def outline
+    current_project.memo([:outline, ui_lang, render_mode, label_props]) { Outline.new(ontology_view) }
+  end
+
+  def changes_for(ops)
+    changes, = Ontolin::Ops.plan(current_project, ops)
+    Ontolin::Ops.to_json_changes(current_project, changes)
+  end
+
+  def apply_ops(ops)
+    changes = WRITE_LOCK.synchronize { Ontolin::Ops.apply(current_project, ops) }
+    Ontolin::Ops.to_json_changes(current_project, changes)
+  end
+end

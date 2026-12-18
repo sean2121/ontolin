@@ -1,0 +1,121 @@
+require "json"
+require "net/http"
+require "uri"
+
+module Ontolin
+  # Turns a natural-language request into edit ops (see Ops::ACTIONS).
+  # LLM_PROVIDER=openai    -> OpenAI or any OpenAI-compatible server (OPENAI_BASE_URL, e.g. Ollama/vLLM)
+  # LLM_PROVIDER=anthropic -> Claude via the official SDK
+  module LLM
+    NULLABLE = { anyOf: [{ type: "string" }, { type: "null" }] }.freeze
+
+    SCHEMA = {
+      type: "object",
+      additionalProperties: false,
+      required: %w[summary ops],
+      properties: {
+        summary: { type: "string" },
+        ops: {
+          type: "array",
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: Ops::FIELDS,
+            properties: {
+              action: { type: "string", enum: Ops::ACTIONS.keys },
+              subject: { type: "string" },
+              **(Ops::FIELDS - %w[action subject]).to_h { |f| [f.to_sym, NULLABLE] }
+            }
+          }
+        }
+      }
+    }.freeze
+
+    SYSTEM = <<~PROMPT.freeze
+      You edit a lightweight ontology (SKOS + a small subset of OWL) on behalf of a domain expert.
+      Reply only with a JSON object: "summary" (one or two sentences, in the user's language) and "ops" (edit operations).
+
+      Allowed actions and their fields (unused fields must be null):
+      #{Ops::ACTIONS.map { |k, v| "- #{k}: #{v}" }.join("\n")}
+
+      Rules:
+      - Do only what the user asked. Do not add extra classes, properties or definitions they did not mention.
+      - Reuse existing entities from the current ontology; never create a duplicate of something that exists under another id.
+      - Ids: classes and concepts in UpperCamelCase English (Customer), properties in lowerCamelCase (hasCustomer, corporateNumber),
+        written without a prefix (they go in the project namespace). External terms use prefixes (xsd:string, skos:Concept) or full IRIs.
+      - Labels and definitions are written in the user's language with the matching lang tag (e.g. "ja", "en").
+      - Use SKOS concepts (add_concept, add_broader, add_alt_label) when the user talks about terms, vocabulary, synonyms or term hierarchies.
+        Use OWL classes and properties when the user describes kinds of things with attributes and relationships (data structure).
+        If the project already uses one style for the topic, follow it.
+      - Order ops so that an entity is created before it is referenced.
+      - If the request is ambiguous or cannot be expressed with these actions, return no ops and ask a short question in "summary".
+    PROMPT
+
+    module_function
+
+    def provider
+      ENV.fetch("LLM_PROVIDER") { ENV["ANTHROPIC_API_KEY"] && !ENV["OPENAI_API_KEY"] ? "anthropic" : "openai" }
+    end
+
+    def model
+      provider == "anthropic" ? ENV.fetch("ANTHROPIC_MODEL", "claude-opus-5-5") : ENV.fetch("OPENAI_MODEL", "gpt-4.1-mini")
+    end
+
+    def user_message(listing, request)
+      <<~MSG
+        Current ontology (one entity per line; ":" is the project namespace):
+        #{listing.empty? ? '(empty)' : listing}
+
+        Request:
+        #{request}
+      MSG
+    end
+
+    def propose(listing, request)
+      text = provider == "anthropic" ? call_anthropic(user_message(listing, request)) : call_openai(user_message(listing, request))
+      result = JSON.parse(text)
+      raise Error, "LLM returned an unexpected shape" unless result.is_a?(Hash) && result["ops"].is_a?(Array)
+      result
+    rescue JSON::ParserError
+      raise Error, "LLM did not return valid JSON"
+    end
+
+    def call_openai(message)
+      base = ENV.fetch("OPENAI_BASE_URL", "https://api.openai.com/v1").chomp("/")
+      uri = URI("#{base}/chat/completions")
+      body = {
+        model: model,
+        messages: [{ role: "system", content: SYSTEM }, { role: "user", content: message }],
+        response_format: { type: "json_schema", json_schema: { name: "ontology_edits", strict: true, schema: SCHEMA } }
+      }
+      req = Net::HTTP::Post.new(uri, "Content-Type" => "application/json")
+      req["Authorization"] = "Bearer #{ENV['OPENAI_API_KEY']}" if ENV["OPENAI_API_KEY"]
+      req.body = body.to_json
+      res = Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == "https", read_timeout: 300) { |h| h.request(req) }
+      data = JSON.parse(res.body) rescue {}
+      raise Error, "OpenAI error #{res.code}: #{data.dig('error', 'message') || res.body[0, 300]}" unless res.is_a?(Net::HTTPSuccess)
+      choice = data.dig("choices", 0, "message") || {}
+      raise Error, "model refused: #{choice['refusal']}" if choice["refusal"]
+      choice["content"].to_s
+    end
+
+    def call_anthropic(message)
+      require "anthropic"
+      client = Anthropic::Client.new
+      msg = client.messages.create(
+        model: model,
+        max_tokens: 16_000,
+        system_: SYSTEM,
+        messages: [{ role: "user", content: message }],
+        output_config: { format: { type: "json_schema", schema: SCHEMA } }
+      )
+      raise Error, "model refused (#{msg.stop_details&.category})" if msg.stop_reason == :refusal
+      raise Error, "response was cut off (max_tokens)" if msg.stop_reason == :max_tokens
+      msg.content.select { |b| b.type == :text }.map(&:text).join
+    rescue Anthropic::Errors::APIStatusError => e
+      raise Error, "Anthropic error #{e.status}: #{e.message}"
+    rescue Anthropic::Errors::APIConnectionError => e
+      raise Error, "Anthropic connection error: #{e.message}"
+    end
+  end
+end

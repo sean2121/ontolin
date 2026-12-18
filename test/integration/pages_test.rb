@@ -1,0 +1,202 @@
+require "test_helper"
+require "tmpdir"
+
+class PagesTest < ActionDispatch::IntegrationTest
+  setup do
+    @dir = Dir.mktmpdir
+    FileUtils.cp(file_fixture("sample.ttl"), File.join(@dir, "sample.ttl"))
+    @configured_dir = Rails.configuration.x.data_dir
+    Rails.configuration.x.data_dir = @dir
+  end
+
+  teardown do
+    Ontolin::Project.list(@dir).each { |name| Ontolin::Project.open(@dir, name).flush } # let background writes finish
+    Rails.configuration.x.data_dir = @configured_dir
+    FileUtils.rm_rf(@dir)
+  end
+
+  test "the root opens the first project" do
+    get root_path
+    assert_redirected_to project_path("sample")
+  end
+
+  test "without projects the root offers to create one" do
+    FileUtils.rm(File.join(@dir, "sample.ttl"))
+    get root_path
+    assert_select "h1", "No project yet"
+  end
+
+  test "the overview counts entities by kind" do
+    get project_path("sample")
+    assert_select "h1", "sample"
+    assert_equal %w[3 2 2 0], css_select(".stat-n").map(&:text)
+    assert_select ".tab", text: /Classes\s*3/
+  end
+
+  test "terms that point at a class are listed in full under its description" do
+    get project_entity_path("sample", ":Customer")
+    assert_select "details.group summary", /Referenced by \(placedBy\)\s*1/
+    assert_select "details.group li a", "Order"
+  end
+
+  test "annotations are edited from their own rows" do
+    get project_entity_path("sample", ":Party")
+    assert_select ".toolbar button", text: "Label", count: 0
+    assert_select ".panel h2 button[popovertarget=dlg-annotation]", "Add"
+    assert_select ".row-tools button[popovertarget=dlg-annotation-1][title=Edit]"
+    assert_select ".row-tools button[title=Remove]"
+    assert_select "#dlg-annotation-1 input[name='op[old_text]'][value=Party]"
+    assert_select "#dlg-annotation-1 input[name='op[property]'][value='rdfs:label']"
+    assert_select "#dlg-annotation select[name='op[property]'] option[selected]", "rdfs:label"
+    post project_review_path("sample"), params: { op: { action: "replace_annotation", subject: ":Party", property: "rdfs:label", old_text: "Party", old_lang: "en", text: "Actor", lang: "en" } }, as: :turbo_stream
+    assert_select ".diff .rem", /rdfs:label "Party"@en/
+    assert_select ".diff .add", /rdfs:label "Actor"@en/
+  end
+
+  test "an entity page shows its place in the hierarchy" do
+    get project_entity_path("sample", ":Customer")
+    assert_select "h1", "Customer"
+    assert_equal %w[owl:Thing Party], css_select(".crumbs a").map(&:text)
+    assert_select ".graph a.node", "Party"
+    # A plain page load leaves the tree collapsed; navigation inside the page opens it.
+    assert_select "[data-outline-target=here]:not([data-reveal])"
+    get project_entity_path("sample", ":Customer"), headers: { "Turbo-Frame" => "main" }
+    assert_select "[data-outline-target=here][data-reveal]"
+  end
+
+  test "a term is drawn with the terms around it" do
+    File.write(File.join(@dir, "menu.ttl"), <<~TTL)
+      @prefix : <http://ex.org/m#> . @prefix owl: <http://www.w3.org/2002/07/owl#> . @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+      :Pizza a owl:Class . :Topping a owl:Class . :Tomato a owl:Class ; rdfs:subClassOf :Topping . :Cheese a owl:Class ; rdfs:subClassOf :Topping .
+      :hasTopping a owl:ObjectProperty .
+      :Margherita a owl:Class ; rdfs:subClassOf :Pizza ,
+        [ a owl:Restriction ; owl:onProperty :hasTopping ; owl:someValuesFrom :Tomato ] ,
+        [ a owl:Restriction ; owl:onProperty :hasTopping ; owl:allValuesFrom [ a owl:Class ; owl:unionOf ( :Tomato :Cheese ) ] ] .
+      :Italy a owl:NamedIndividual , :Country . :Country a owl:Class .
+    TTL
+    get project_entity_path("menu", ":Margherita")
+    assert_equal %w[Cheese Tomato Pizza Margherita], css_select(".graph .gl").map { |n| n.text.strip }
+    assert_equal %w[hasTopping hasTopping], css_select(".graph .prop").map(&:text)
+    get project_entity_path("menu", ":Tomato")
+    assert_equal %w[Margherita Topping Tomato], css_select(".graph .gl").map { |n| n.text.strip } # Margherita points here
+    get project_entity_path("menu", ":Italy")
+    assert_select ".graph .instance"
+    assert_equal %w[Country Italy], css_select(".graph .gl").map { |n| n.text.strip }
+  end
+
+  test "a SKOS vocabulary opens on its concepts" do
+    File.write(File.join(@dir, "terms.ttl"), <<~TTL)
+      @prefix : <http://ex.org/t#> . @prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+      :Revenue a skos:Concept ; skos:prefLabel "Revenue"@en .
+      :NetRevenue a skos:Concept ; skos:prefLabel "Net revenue"@en ; skos:broader :Revenue .
+    TTL
+    get project_path("terms")
+    assert_select ".tab:has(input[checked])", text: /Concepts\s*2/
+    get project_entity_path("terms", ":Revenue")
+    assert_select ".group", text: /Narrower\s*1\s*NetRevenue/
+    get project_entity_path("terms", ":NetRevenue")
+    assert_select ".group", text: /Broader\s*1\s*Revenue/
+  end
+
+  test "labels are shown when the reader asks for them" do
+    patch display_project_path("sample"), params: { mode: "label" }
+    get project_entity_path("sample", ":placedBy")
+    assert_select "h1", "placed by"
+  end
+
+  test "the reader chooses which annotation properties labels come from, in order" do
+    File.write(File.join(@dir, "o.ttl"), <<~TTL)
+      @prefix : <http://ex.org/o#> . @prefix owl: <http://www.w3.org/2002/07/owl#> . @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+      @prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+      :Both a owl:Class ; skos:prefLabel "Preferred"@en ; rdfs:label "Plain"@en .
+    TTL
+    patch display_project_path("o"), params: { mode: "label" }
+    get project_entity_path("o", ":Both")
+    assert_select "h1", "Preferred"
+    assert_select "#dlg-preferences select[name='props[0]'] option[selected]", "skos:prefLabel"
+    patch display_project_path("o"), params: { mode: "label", props: { "0" => "rdfs:label", "1" => "skos:prefLabel", "2" => "" } }
+    get project_entity_path("o", ":Both")
+    assert_select "h1", "Plain"
+    assert_select "#dlg-preferences input[name='mode'][value='label'][checked]"
+    assert_select "#dlg-preferences select[name='props[0]'] option[selected]", "rdfs:label"
+  end
+
+  test "an unknown prefix is reported on the page" do
+    get project_entity_path("sample", "nope:X")
+    assert_response :not_found
+    assert_select "h1", "Term not found"
+  end
+
+  test "terms without a declared prefix are addressed by their full IRI" do
+    File.write(File.join(@dir, "ext.ttl"), "@prefix owl: <http://www.w3.org/2002/07/owl#> . <http://ex.org/a/b#Thing.v2> a owl:Class .")
+    get project_tree_path("ext", "classes"), headers: { "Turbo-Frame" => "tree-classes" }
+    link = css_select(".row .name").last
+    assert_equal "Thing.v2", link.text
+    get link["href"]
+    assert_select "h1", "Thing.v2"
+    assert_select ".iri", "http://ex.org/a/b#Thing.v2"
+  end
+
+  test "a tree loads one level at a time" do
+    get project_tree_path("sample", "classes"), headers: { "Turbo-Frame" => "tree-classes" }
+    assert_equal ["owl:Thing", "Order", "Party"], css_select(".row .name").map(&:text)
+    frame = css_select("turbo-frame[src]").first
+    get frame["src"], headers: { "Turbo-Frame" => frame["id"] }
+    assert_select "turbo-frame##{frame['id']} .row .name", "Customer"
+  end
+
+  test "search lists matching terms" do
+    get project_search_path("sample", q: "revenue")
+    assert_equal ["Revenue", "NetRevenue"].sort, css_select("#hits .row .name").map(&:text).sort
+  end
+
+  test "an edit is previewed as a diff, applied on approval, and can be undone" do
+    post project_review_path("sample"), params: { op: { action: "add_class", subject: "Supplier", target: ":Party", lang: "en" } }
+    assert_equal Mime[:turbo_stream], response.media_type
+    assert_select ".diff .add", text: /:Supplier rdfs:subClassOf :Party/
+    op = css_select("input[name='ops[]']").first["value"]
+
+    post project_changes_path("sample"), params: { ops: [op] }, headers: { "Referer" => project_entity_url("sample", ":Party") }
+    assert_redirected_to project_entity_path("sample", ":Supplier")
+    follow_redirect!
+    assert_select "h1", "Supplier"
+    assert_select "[data-outline-target=here][data-reveal]"
+
+    post undo_project_changes_path("sample"), headers: { "Referer" => project_entity_url("sample", ":Supplier") }
+    assert_redirected_to project_path("sample") # the term it was showing no longer exists
+    get project_path("sample")
+    assert_select ".tab", text: /Classes\s*3/
+  end
+
+  test "applying nothing is refused" do
+    post project_changes_path("sample")
+    assert_response :unprocessable_entity
+    assert_select ".error", /select at least one change/
+  end
+
+  test "a project can be created, imported into and exported" do
+    post projects_path, params: { name: "fresh" }
+    assert_redirected_to project_path("fresh")
+    post import_project_path("fresh"), params: { file: fixture_file_upload("sample.ttl", "text/turtle") }
+    assert_redirected_to project_path("fresh")
+    get export_project_path("fresh", format: :ttl)
+    assert_equal "text/turtle", response.media_type
+    assert_includes response.body, ":Customer"
+  end
+
+  test "the JSON API serves the same trees and edits" do
+    get "/api/projects/sample/tree"
+    tree = response.parsed_body
+    assert_equal ["owl:Thing"], tree["classes"].map { |n| n["id"] }
+    assert_equal ["owl:topObjectProperty"], tree["object_properties"].map { |n| n["id"] }
+
+    post "/api/projects/sample/apply", params: { ops: [{ action: "set_label", subject: "Order", text: "注文", lang: "ja" }] }, as: :json
+    assert_equal ["set_label"], response.parsed_body["changes"].map { |c| c["op"]["action"] }
+    get "/api/projects/sample/entity", params: { id: ":Order", render: "label", lang: "ja" }
+    assert_equal "注文", response.parsed_body["label"]
+
+    # Form posts (what another site could send from the browser) are refused.
+    post "/api/projects/sample/undo", params: { x: 1 }
+    assert_response :unsupported_media_type
+  end
+end

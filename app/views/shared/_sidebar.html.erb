@@ -1,0 +1,33 @@
+<%# The tab that lists the open term is selected on page load, otherwise the first tab that has entries
+    (Concepts for a SKOS vocabulary). Trees load when their tab is shown. %>
+<% open_tab = @page&.tab || Outline::TABS.find { |t| outline.count(t[:key]).positive? }&.dig(:key) || "classes" %>
+<aside class="sidebar" data-action="turbo:frame-load->outline#mark">
+  <%= form_with url: project_search_path(current_project), method: :get, class: "search", data: { controller: "form", turbo_frame: "hits" } do %>
+    <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" stroke="currentColor" stroke-width="1.8" fill="none" /><path d="m13 13 4 4" stroke="currentColor" stroke-width="1.8" /></svg>
+    <input id="search" type="search" name="q" placeholder="Search terms, labels, definitions" autocomplete="off" data-action="input->form#debounce">
+  <% end %>
+  <%= turbo_frame_tag "hits" %>
+  <div class="browse">
+    <div class="render" role="group" aria-label="Show terms by">
+      <span>Show</span>
+      <% { "name" => "Names", "label" => "Labels" }.each do |mode, text| %>
+        <%= button_to text, display_project_path(current_project), method: :patch, params: { mode: mode }, class: ("on" if render_mode == mode), "aria-pressed": render_mode == mode %>
+      <% end %>
+    </div>
+    <nav class="tabs">
+      <% Outline::TABS.each do |t| %>
+        <label class="tab">
+          <input type="radio" name="tab" value="<%= t[:key] %>" <%= "checked" if t[:key] == open_tab %>>
+          <%= t[:label] %><span><%= outline.count(t[:key]) %></span>
+        </label>
+      <% end %>
+    </nav>
+    <div class="trees">
+      <% Outline::TABS.each do |t| %>
+        <div class="tree-panel" data-panel="<%= t[:key] %>">
+          <%= turbo_frame_tag "tree-#{t[:key]}", src: project_tree_path(current_project, t[:key]), loading: "lazy" %>
+        </div>
+      <% end %>
+    </div>
+  </div>
+</aside>

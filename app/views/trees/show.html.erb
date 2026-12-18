@@ -1,0 +1,6 @@
+<%= turbo_frame_tag @frame do %>
+  <ul class="<%= "tree" if @depth.zero? %>">
+    <% if @nodes.empty? %><li class="muted pad">No <%= @tab[:name] %> yet. Describe some below.</li><% end %>
+    <%= render partial: "trees/node", collection: @nodes, as: :n, locals: { tab: @tab, depth: @depth } %>
+  </ul>
+<% end %>

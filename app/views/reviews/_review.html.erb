@@ -1,0 +1,30 @@
+<% valid = changes.select { |c| c[:add].any? || c[:remove].any? } %>
+<%= form_with url: project_changes_path(current_project), class: "review" do %>
+  <div class="review-head">
+    <div>
+      <h2>Proposed changes</h2>
+      <% if summary.present? %><p><%= summary %></p><% end %>
+    </div>
+    <span class="muted"><%= pluralize(valid.size, "change") %></span>
+  </div>
+  <ol class="changes">
+    <% changes.each do |c| %>
+      <% ok = valid.include?(c) %>
+      <li class="change<%= " invalid" unless ok %>">
+        <label class="change-head">
+          <%= check_box_tag "ops[]", c[:op].to_json, ok, id: nil, disabled: !ok %>
+          <span class="action"><%= c[:op]["action"].to_s.tr("_", " ") %></span>
+          <code><%= c[:op]["subject"] %></code>
+        </label>
+        <% if ok %>
+          <pre class="diff"><% c[:remove].each do |line| %><span class="rem"><%= line %></span><% end %><% c[:add].each do |line| %><span class="add"><%= line %></span><% end %></pre>
+        <% end %>
+        <% c[:warnings].each do |w| %><p class="warn"><%= w %></p><% end %>
+      </li>
+    <% end %>
+  </ol>
+  <div class="review-foot">
+    <button type="submit" class="ghost" formaction="<%= project_review_path(current_project) %>" name="_method" value="delete" formnovalidate>Discard</button>
+    <button type="submit" class="primary" <%= "disabled" if valid.empty? %>>Apply selected</button>
+  </div>
+<% end %>

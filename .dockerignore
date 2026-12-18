@@ -1,0 +1,7 @@
+data/
+log/*
+tmp/*
+storage/*
+.git
+.env
+public/assets

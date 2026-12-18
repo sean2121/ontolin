@@ -1,0 +1,16 @@
+@prefix : <http://example.org/sample#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+:Party a owl:Class ; rdfs:label "Party"@en ;
+  skos:definition "A person or organization that takes part in a business transaction."@en .
+:Customer a owl:Class ; rdfs:subClassOf :Party ; rdfs:label "Customer"@en .
+:Order a owl:Class ; rdfs:label "Order"@en .
+:placedBy a owl:ObjectProperty ; rdfs:label "placed by"@en ; rdfs:domain :Order ; rdfs:range :Customer .
+:orderDate a owl:DatatypeProperty ; rdfs:label "order date"@en ; rdfs:domain :Order ; rdfs:range xsd:date .
+
+:Revenue a skos:Concept ; skos:prefLabel "Revenue"@en ; skos:altLabel "Sales"@en ;
+  skos:definition "Income from selling goods or services before any costs are deducted."@en .
+:NetRevenue a skos:Concept ; skos:prefLabel "Net revenue"@en ; skos:broader :Revenue .

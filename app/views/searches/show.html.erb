@@ -1,0 +1,14 @@
+<%= turbo_frame_tag "hits" do %>
+  <% if @hits %>
+    <ul class="tree">
+      <% if @hits.empty? %><li class="muted pad">No match for “<%= @query %>”.</li><% end %>
+      <% @hits.each do |h| %>
+        <li>
+          <div class="row" data-id="<%= h[:id] %>" style="padding-left: 12px">
+            <%= dot_for(h[:kinds]) %><%= ref(h, "name") %><span class="n"><%= h[:id] %></span>
+          </div>
+        </li>
+      <% end %>
+    </ul>
+  <% end %>
+<% end %>

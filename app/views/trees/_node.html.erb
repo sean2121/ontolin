@@ -1,0 +1,23 @@
+<%# A built-in root (owl:Thing ...) starts open with its children in place; every other level loads when opened. %>
+<% kids = n[:children] || [] %>
+<% name = link_to n[:label], e_path(n[:id]), class: "name", title: n[:id], data: { turbo_frame: "main" } %>
+<li>
+  <% if kids.any? %>
+    <% open = tab[:rooted] && depth.zero? %>
+    <details <%= "open" if open %>>
+      <summary class="row" data-id="<%= n[:id] %>" style="padding-left: <%= 8 + depth * 14 %>px">
+        <span class="caret"></span><%= dot(tab[:dot]) %><%= name %><span class="n"><%= n[:n] %></span>
+      </summary>
+      <% if open %>
+        <ul><%= render partial: "trees/node", collection: kids, as: :n, locals: { tab: tab, depth: depth + 1 } %></ul>
+      <% else %>
+        <% frame = "k-#{SecureRandom.hex(6)}" %>
+        <%= turbo_frame_tag frame, src: project_tree_path(current_project, tab[:key], parent: n[:id], depth: depth + 1, frame: frame), loading: "lazy" %>
+      <% end %>
+    </details>
+  <% else %>
+    <div class="row" data-id="<%= n[:id] %>" style="padding-left: <%= 8 + depth * 14 %>px">
+      <span class="caret none"></span><%= dot(tab[:dot]) %><%= name %>
+    </div>
+  <% end %>
+</li>

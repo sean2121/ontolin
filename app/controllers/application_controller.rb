@@ -1,0 +1,24 @@
+class ApplicationController < ActionController::Base
+  include OntologyContext
+
+  helper_method :current_project, :current_project?, :project_name, :project_names, :ui_lang, :render_mode, :label_props, :ontology_view, :outline
+
+  rescue_from Ontolin::Error do |e|
+    if request.get?
+      redirect_to root_path, alert: e.message
+    else
+      render turbo_stream: turbo_stream.update("error", partial: "shared/error", locals: { message: e.message }), status: :unprocessable_entity
+    end
+  end
+
+  private
+
+  def current_project? = project_name.present?
+
+  def render_mode = cookies[:render] == "label" ? "label" : "name"
+
+  # Stored as IRIs, so the same choice works in every project.
+  def label_props
+    @label_props ||= cookies[:label_props].to_s.split.first(8).map { |iri| RDF::URI(iri) }.presence
+  end
+end

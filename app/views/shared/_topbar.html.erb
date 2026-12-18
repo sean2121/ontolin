@@ -1,0 +1,33 @@
+<header class="topbar">
+  <%= link_to (current_project? ? project_path(current_project) : root_path), class: "brand" do %>
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+      <circle cx="12" cy="5" r="2.6" fill="currentColor" />
+      <circle cx="5" cy="18" r="2.6" fill="currentColor" />
+      <circle cx="19" cy="18" r="2.6" fill="currentColor" />
+      <path d="M12 5 5 18M12 5l7 13M5 18h14" stroke="currentColor" stroke-width="1.6" fill="none" />
+    </svg>
+    Ontolin
+  <% end %>
+  <% names = project_names %>
+  <% if names.any? %>
+    <%= form_with url: root_path, method: :get, data: { controller: "form" } do %>
+      <%= select_tag :open, options_for_select(names, project_name), id: "project", class: "project",
+            "aria-label": "Project", data: { action: "change->form#submit" } %>
+    <% end %>
+  <% end %>
+  <button class="bar-btn" popovertarget="dlg-project">New project</button>
+  <span class="spacer"></span>
+  <% if current_project? %>
+    <nav class="bar-tools">
+      <%= button_to "Undo", undo_project_changes_path(current_project), class: "bar-btn" %>
+      <%= form_with url: import_project_path(current_project), multipart: true,
+            data: { controller: "form", turbo_confirm: "Replace “#{current_project.name}” with the selected file? Undo can restore it." } do %>
+        <label class="bar-btn">Import
+          <input type="file" name="file" id="import" accept=".ttl,text/turtle" hidden data-action="change->form#submit">
+        </label>
+      <% end %>
+      <%= link_to "Export .ttl", export_project_path(current_project, format: :ttl), class: "bar-btn", data: { turbo: false } %>
+      <button class="bar-btn" popovertarget="dlg-preferences">Preferences</button>
+    </nav>
+  <% end %>
+</header>

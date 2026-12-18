@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <title><%= current_project? ? "#{current_project.name} · Ontolin" : "Ontolin" %></title>
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <%= csrf_meta_tags %>
+    <%= csp_meta_tag %>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml">
+    <%= stylesheet_link_tag :app, "data-turbo-track": "reload" %>
+    <%= javascript_importmap_tags %>
+  </head>
+  <body>
+    <div class="app" data-controller="outline">
+      <%= render "shared/topbar" %>
+      <% if current_project? %>
+        <%= render "shared/sidebar" %>
+      <% else %>
+        <aside class="sidebar"></aside>
+      <% end %>
+      <main class="main">
+        <div class="page">
+          <div id="error"><%= render "shared/error", message: alert if alert %></div>
+          <%= yield %>
+        </div>
+        <%= render "shared/dock" if current_project? %>
+      </main>
+    </div>
+    <%= render "shared/preferences" if current_project? %>
+    <%= render "shared/dialog", id: "dlg-project", title: "New project", url: projects_path, submit: "Create", fields: [
+          { name: "name", label: "Name", placeholder: "sales-domain", required: true },
+          { name: "base", label: "Namespace IRI", placeholder: "http://example.org/sales-domain#" }
+        ] %>
+  </body>
+</html>

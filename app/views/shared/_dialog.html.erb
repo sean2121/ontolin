@@ -1,0 +1,24 @@
+<%# A form in a popover. locals: id, title, url, fields [{ name, label, value, placeholder, multiline, options, required, short }], hidden {}, submit %>
+<div popover id="<%= id %>" class="dialog">
+  <%= form_with url: url, data: { controller: "form", action: "turbo:submit-end->form#close" } do %>
+    <h2><%= title %></h2>
+    <% (local_assigns[:hidden] || {}).each do |name, value| %><%= hidden_field_tag name, value, id: nil %><% end %>
+    <div class="fields">
+      <% fields.each_with_index do |f, i| %>
+        <label class="field<%= " short" if f[:short] %>">
+          <span><%= f[:label] %></span>
+          <% options = { id: "#{id}-#{f[:name].parameterize}", placeholder: f[:placeholder], required: f[:required], autofocus: i.zero?, autocomplete: "off" } %>
+          <% if f[:options] %>
+            <%= select_tag f[:name], options_for_select(f[:options], f[:value]), **options.except(:placeholder, :autocomplete) %>
+          <% else %>
+            <%= f[:multiline] ? text_area_tag(f[:name], f[:value], rows: 4, **options) : text_field_tag(f[:name], f[:value], **options) %>
+          <% end %>
+        </label>
+      <% end %>
+    </div>
+    <div class="dialog-foot">
+      <button type="button" class="ghost" popovertarget="<%= id %>" popovertargetaction="hide">Cancel</button>
+      <button type="submit" class="primary"><%= local_assigns[:submit] || "Preview change" %></button>
+    </div>
+  <% end %>
+</div>

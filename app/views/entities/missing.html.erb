@@ -1,0 +1,8 @@
+<%= turbo_frame_tag "main", data: { turbo_action: "advance" } do %>
+  <%= tag.div hidden: true, data: { outline_target: "here", id: "" } %>
+  <section class="empty">
+    <h1>Term not found</h1>
+    <p><%= @message %></p>
+    <%= link_to "Back to the project", project_path(current_project), class: "link" %>
+  </section>
+<% end %>

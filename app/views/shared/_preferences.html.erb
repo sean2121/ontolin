@@ -1,0 +1,23 @@
+<%# Preferences: how terms are shown. Kept in cookies, so they apply to every project. %>
+<% candidates = ontology_view.label_candidates %>
+<% chosen = (label_props || Ontolin::View::LABEL_PROPS).map { |u| current_project.compact(u) } %>
+<div popover id="dlg-preferences" class="dialog">
+  <%= form_with url: display_project_path(current_project), method: :patch, data: { controller: "form", action: "turbo:submit-end->form#close" } do %>
+    <h2>Preferences</h2>
+    <fieldset class="prefs">
+      <legend>Entity rendering</legend>
+      <label class="choice"><%= radio_button_tag :mode, "name", render_mode == "name", id: "pref-mode-name" %> Render by prefixed name</label>
+      <label class="choice"><%= radio_button_tag :mode, "label", render_mode == "label", id: "pref-mode-label" %> Render by annotation property</label>
+      <p class="prefs-note">Annotation properties, tried from the top. The first one that has a value is shown.</p>
+      <ol class="prefs-order">
+        <% 4.times do |i| %>
+          <li class="field"><%= select_tag "props[#{i}]", options_for_select([["(none)", ""]] + candidates, chosen[i]), id: "pref-prop-#{i}", "aria-label": "Annotation property #{i + 1}" %></li>
+        <% end %>
+      </ol>
+    </fieldset>
+    <div class="dialog-foot">
+      <button type="button" class="ghost" popovertarget="dlg-preferences" popovertargetaction="hide">Cancel</button>
+      <button type="submit" class="primary">Apply</button>
+    </div>
+  <% end %>
+</div>

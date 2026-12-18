@@ -1,0 +1,43 @@
+<%= turbo_frame_tag "main", data: { turbo_action: "advance" } do %>
+  <%= tag.div hidden: true, data: { outline_target: "here", id: "" } %>
+  <%
+    top = ->(key) { @outline.roots(key).first&.dig(:children) || [] }
+    properties = %w[object_properties data_properties annotation_properties].sum { |k| @outline.count(k) }
+    stats = [["Classes", @outline.count("classes"), "class"], ["Concepts", @outline.count("concepts"), "concept"],
+             ["Properties", properties, "property"], ["Individuals", @outline.count("individuals"), "individual"]]
+    groups = [["Top-level classes", top.call("classes"), "class"], ["Top concepts", @outline.roots("concepts"), "concept"],
+              ["Top-level object properties", top.call("object_properties"), "property"]]
+  %>
+  <article class="overview">
+    <p class="crumbs">Project</p>
+    <h1><%= current_project.name %></h1>
+    <p class="iri"><%= current_project.base %></p>
+    <div class="stats">
+      <% stats.each do |label, n, kind| %>
+        <div class="stat"><span class="stat-n"><%= n %></span><span class="stat-l"><%= dot(kind) %><%= label %></span></div>
+      <% end %>
+    </div>
+    <% if stats.sum { |_, n, _| n }.zero? %>
+      <section class="panel start">
+        <h2>Start by describing your domain</h2>
+        <p>Write in plain language in the box below — what kinds of things exist, how they relate, what your terms mean. Each proposal is shown as a diff you approve before anything is saved.</p>
+        <ul class="examples">
+          <li>Customers are either corporations or individuals. A corporation has a corporate number.</li>
+          <li>“Revenue” means income from sales before costs. “Sales” is a synonym.</li>
+        </ul>
+      </section>
+    <% else %>
+      <div class="grid2">
+        <% groups.each do |title, nodes, kind| %>
+          <% next if nodes.empty? %>
+          <section class="panel">
+            <h2><%= title %></h2>
+            <div class="chips">
+              <% nodes.each do |n| %><%= link_to e_path(n[:id]), class: "chip" do %><%= dot(kind) %><%= n[:label] %><% end %><% end %>
+            </div>
+          </section>
+        <% end %>
+      </div>
+    <% end %>
+  </article>
+<% end %>
