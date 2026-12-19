@@ -22,7 +22,7 @@
       </div>
       <% if p.thing? %>
         <div class="toolbar"><button popovertarget="dlg-child">Subclass</button></div>
-      <% elsif p.included_from %>
+      <% elsif p.vendored? %>
         <div class="toolbar">
           <% if p.class? || p.concept? %><button popovertarget="dlg-child"><%= p.class? ? "Subclass" : "Narrower" %></button><% end %>
         </div>
@@ -37,8 +37,10 @@
     </div>
 
     <% if p.builtin? %><p class="note"><%= p.builtin_text %></p><% end %>
-    <% if p.included_from %>
-      <p class="note">Included from <%= link_to p.included_from, included_entity_path(p), data: { turbo_frame: "_top" } %>. Open it there to edit this term.</p>
+    <% if p.vendored? %>
+      <p class="note">From <code><%= p.from %></code>, which is read-only. Ontologies in <code>vendor/</code> stay as they were borrowed.</p>
+    <% elsif p.from %>
+      <p class="note">In <code><%= p.from %></code>. Edits to this term are written there.</p>
     <% end %>
 
     <% if (graph = p.graph) %>

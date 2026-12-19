@@ -20,12 +20,7 @@
   <% if current_project? %>
     <nav class="bar-tools">
       <%= button_to "Undo", undo_project_changes_path(current_project), class: "bar-btn" %>
-      <%= form_with url: import_project_path(current_project), multipart: true,
-            data: { controller: "form", turbo_confirm: "Replace “#{current_project.name}” with the selected file? Undo can restore it." } do %>
-        <label class="bar-btn">Import
-          <input type="file" name="file" id="import" accept=".ttl,text/turtle" hidden data-action="change->form#submit">
-        </label>
-      <% end %>
+      <button class="bar-btn" popovertarget="dlg-import">Import</button>
       <%= link_to "Export .ttl", export_project_path(current_project, format: :ttl), class: "bar-btn", data: { turbo: false } %>
       <button class="bar-btn" popovertarget="dlg-preferences">Preferences</button>
     </nav>

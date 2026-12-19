@@ -17,35 +17,28 @@
         <div class="stat"><span class="stat-n"><%= n %></span><span class="stat-l"><%= dot(kind) %><%= label %></span></div>
       <% end %>
     </div>
-    <%# Includes: other projects whose terms can be read and referred to here. %>
-    <% included = current_project.included; missing = current_project.missing_imports %>
-    <% others = project_names - [current_project.name] - included.map(&:name) %>
+    <%# The files of the project: ontologies/ are edited here, vendor/ are borrowed and read-only. %>
+    <% main = current_project.main; missing = current_project.missing_imports %>
     <section class="panel includes">
-      <h2>Includes<% if others.any? %><button class="link panel-add" popovertarget="dlg-include">Add</button><% end %></h2>
-      <% if included.empty? && missing.empty? %><p class="muted">No other project is included.</p><% end %>
+      <h2>Ontologies<button class="link panel-add" popovertarget="dlg-import">Add</button></h2>
       <ul class="include-list">
-        <% included.each do |other| %>
+        <% current_project.ontologies.each do |o| %>
           <li>
-            <%= link_to other.name, project_path(other), class: "chip", data: { turbo_frame: "_top" } %>
-            <code><%= other.ontology_iri %></code>
-            <% if current_project.imports.any? { |iri| other.ontology_iris.include?(Ontolin::Project.normalize_iri(iri)) } %>
-              <%= button_to "Remove", project_review_path(current_project), class: "link danger",
-                    params: { op: { action: "remove_include", target: other.name }, summary: "Stop including #{other.name}." } %>
-            <% else %>
-              <span class="muted">through another include</span>
-            <% end %>
+            <span class="chip<%= " ghost" if o.readonly? %>"><%= o.location %></span>
+            <code><%= o.ontology_iri %></code>
+            <% if o.equal?(main) %><span class="muted">main: new terms go here</span><% end %>
+            <% if o.readonly? %><span class="muted">read-only</span><% end %>
+            <%= link_to "Export", export_project_path(current_project, ontology: o.name, format: :ttl), class: "link", data: { turbo: false } %>
           </li>
         <% end %>
         <% missing.each do |iri| %>
-          <li><span class="chip ghost">not here</span><code><%= iri %></code><span class="muted">Import this ontology as a project to see its terms.</span></li>
+          <li><span class="chip ghost">not here</span><code><%= iri %></code><span class="muted">Imported, but not in this project. Add its file to see its terms.</span></li>
+        <% end %>
+        <% current_project.broken.each do |file, message| %>
+          <li><span class="chip ghost"><%= File.basename(file) %></span><span class="muted">could not be read: <%= message.truncate(160) %></span></li>
         <% end %>
       </ul>
     </section>
-    <% if others.any? %>
-      <%= render "shared/dialog", id: "dlg-include", title: "Include a project", url: project_review_path(current_project),
-            hidden: { "op[action]" => "add_include", "summary" => "Include another project." },
-            fields: [{ name: "op[target]", label: "Project", options: others }] %>
-    <% end %>
     <% if stats.sum { |_, n, _| n }.zero? %>
       <section class="panel start">
         <h2>Start by describing your domain</h2>

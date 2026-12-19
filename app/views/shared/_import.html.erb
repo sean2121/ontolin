@@ -1,0 +1,17 @@
+<%# Adds a Turtle file to the project. The file is named after the ontology's IRI; one of the same name is replaced. %>
+<div popover id="dlg-import" class="dialog">
+  <%= form_with url: import_project_path(current_project), multipart: true, data: { controller: "form", action: "turbo:submit-end->form#close" } do %>
+    <h2>Add an ontology</h2>
+    <div class="fields">
+      <label class="field"><span>Turtle file</span><%= file_field_tag :file, id: "import", accept: ".ttl,text/turtle", required: true %></label>
+      <label class="field"><span>Place</span>
+        <%= select_tag :folder, options_for_select([["ontologies/ — edited here", "ontologies"], ["vendor/ — borrowed, read-only", "vendor"]]), id: "import-folder" %>
+      </label>
+    </div>
+    <p class="prefs-note">The file is named after its ontology IRI (…/eo becomes eo.ttl). An ontology of the same name is replaced; Undo restores it.</p>
+    <div class="dialog-foot">
+      <button type="button" class="ghost" popovertarget="dlg-import" popovertargetaction="hide">Cancel</button>
+      <button type="submit" class="primary">Add</button>
+    </div>
+  <% end %>
+</div>

@@ -27,6 +27,7 @@ Rails.application.routes.draw do
     resources :projects, only: %i[index create], param: :project_id do
       member do
         get :tree
+        get :ontologies
         get :entity
         get :search
         post :preview

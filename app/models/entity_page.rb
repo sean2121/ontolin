@@ -33,9 +33,11 @@ class EntityPage
   end
 
   def id = e[:id]
-  # Name of the included project this term belongs to; such terms are edited there.
-  def included_from = e[:from]
-  def readonly? = builtin? || included_from.present?
+  # The file of the term's ontology, when it is not the project's main one ("vendor/eo.ttl").
+  def from = e[:from]
+  # Terms of vendor/ ontologies stay as they were borrowed.
+  def vendored? = e[:readonly].present?
+  def readonly? = builtin? || vendored?
   def label = e[:label]
   def iri = e[:iri]
   def kinds = e[:kinds]

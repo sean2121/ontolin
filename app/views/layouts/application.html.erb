@@ -24,6 +24,7 @@
         </div>
       </main>
       <%= render "shared/chat" if current_project? %>
+      <%= render "shared/import" if current_project? %>
     </div>
     <%= render "shared/preferences" if current_project? %>
     <%= render "shared/dialog", id: "dlg-project", title: "New project", url: projects_path, submit: "Create", fields: [

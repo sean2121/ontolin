@@ -4,12 +4,6 @@ module ApplicationHelper
     id.include?("/") ? lookup_project_entities_path(current_project, term: id, **params) : project_entity_path(current_project, id, **params)
   end
 
-  # The same term in the project it is included from.
-  def included_entity_path(page)
-    id = Ontolin::Project.open(Rails.configuration.x.data_dir, page.included_from).compact(RDF::URI(page.iri))
-    id.include?("/") ? lookup_project_entities_path(page.included_from, term: id) : project_entity_path(page.included_from, id)
-  end
-
   # Link to a term, shown in the main pane.
   def ref(node, css = "ref")
     link_to node[:label], e_path(node[:id]), class: css, title: node[:iri], data: { turbo_frame: "main" }
@@ -17,7 +11,7 @@ module ApplicationHelper
 
   # Prefixed names in a sentence (archi:Relationships, :Customer) that name a term here become links to it.
   def link_terms(text)
-    graph = current_project.view_graph
+    graph = current_project.graph
     parts = text.to_s.split(/((?<![\w\/:])(?:[A-Za-z][\w-]*)?:[A-Za-z_][\w-]*)/)
     safe_join(parts.each_with_index.map do |part, i|
       uri = (current_project.resolve(part) rescue nil) if i.odd?

@@ -27,8 +27,8 @@ module Ontolin
       "set_domain" => "subject=property, domain=class (replaces)",
       "set_range" => "subject=property, range=class or xsd type (replaces)",
       "add_property_value" => "subject=individual, property, target=IRI value or null, text=literal value",
-      "add_include" => "target=name of another project (its terms can then be read and referred to here)",
-      "remove_include" => "target=name of an included project",
+      "add_include" => "target=file name of another ontology of this project (declares owl:imports from the main ontology)",
+      "remove_include" => "target=file name of an imported ontology",
       "rename" => "subject=old id, target=new id (moves every triple)",
       "delete_entity" => "subject (removes every triple that mentions it)"
     }.freeze
@@ -56,6 +56,11 @@ module Ontolin
         end
         change.remove.uniq!
         change.add.uniq!
+        if (refusal = project.refusal(change.add, change.remove))
+          change.warnings << refusal
+          change.add.clear
+          change.remove.clear
+        end
         graph.delete(*change.remove)
         graph.insert(*change.add)
         change
@@ -64,8 +69,8 @@ module Ontolin
     end
 
     def apply(project, ops)
-      changes, graph = plan(project, ops)
-      project.replace_graph(graph) if changes.any? { |c| c.add.any? || c.remove.any? }
+      changes, = plan(project, ops)
+      project.commit(changes.map { |c| [c.add, c.remove] }) if changes.any? { |c| c.add.any? || c.remove.any? }
       changes
     end
 
@@ -190,21 +195,23 @@ module Ontolin
       end
     end
 
-    # An include is an owl:imports from this project's ontology to the other project's.
+    # An include is an owl:imports from the main ontology to another ontology of the project.
+    # Every ontology of a project is read anyway; the import says so to other tools.
     def build_include(p, g, op, c)
-      name = op["target"] or raise Error, "#{op["action"]}: target (a project name) is required"
-      raise Error, "a project cannot include itself" if name == p.name
-      other = Project.open(p.dir, name)
-      ontology = p.ontology_iri
+      name = op["target"] or raise Error, "#{op["action"]}: target (an ontology's file name) is required"
+      raise Error, "an ontology cannot import itself" if name == p.main.name
+      other = p.ontology(name) or raise Error, "no ontology named #{name} in this project"
+      ontology = p.main.ontology_iri
       if op["action"] == "add_include"
         declared = RDF::Statement(ontology, RDF.type, OWL.Ontology)
         c.add << declared unless g.has_statement?(declared)
-        c.add << RDF::Statement(ontology, OWL.imports, other.ontology_iri)
-        c.warnings << "#{name} is already included" if p.included.include?(other)
+        import = RDF::Statement(ontology, OWL.imports, other.ontology_iri)
+        c.warnings << "#{name} is already imported" if g.has_statement?(import)
+        c.add << import
       else
         iris = other.ontology_iris
-        c.remove.concat(g.query({ predicate: OWL.imports }).select { |st| iris.include?(Project.normalize_iri(st.object)) })
-        raise Error, "#{name} is not included" if c.remove.empty?
+        c.remove.concat(g.query({ subject: ontology, predicate: OWL.imports }).select { |st| iris.include?(Ontology.normalize_iri(st.object)) })
+        raise Error, "#{name} is not imported" if c.remove.empty?
       end
     end
 

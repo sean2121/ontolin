@@ -21,7 +21,8 @@ class PagesTest < ActionDispatch::IntegrationTest
   end
 
   test "without projects the root offers to create one" do
-    FileUtils.rm(File.join(@dir, "sample.ttl"))
+    get root_path # loose files become project folders
+    FileUtils.rm_rf(File.join(@dir, "sample"))
     get root_path
     assert_select "h1", "No project yet"
   end
@@ -136,33 +137,34 @@ class PagesTest < ActionDispatch::IntegrationTest
     assert_select ".graph .gl.more", 0
   end
 
-  test "a project includes another and shows its terms read-only" do
-    File.write(File.join(@dir, "base.ttl"), <<~TTL)
+  test "a project shows its ontologies; borrowed terms are read-only" do
+    FileUtils.mkdir_p([File.join(@dir, "zoo", "ontologies"), File.join(@dir, "zoo", "vendor")])
+    File.write(File.join(@dir, "zoo", "vendor", "base.ttl"), <<~TTL)
       @prefix : <http://ex.org/base#> . @prefix owl: <http://www.w3.org/2002/07/owl#> . @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
       <http://ex.org/base> a owl:Ontology .
       :Animal a owl:Class ; rdfs:label "Animal"@en .
     TTL
-    File.write(File.join(@dir, "zoo.ttl"), <<~TTL)
+    File.write(File.join(@dir, "zoo", "ontologies", "zoo.ttl"), <<~TTL)
       @prefix : <http://ex.org/zoo#> . @prefix owl: <http://www.w3.org/2002/07/owl#> .
+      <http://ex.org/zoo> a owl:Ontology ; owl:imports <http://ex.org/base> , <http://ex.org/elsewhere> .
       :Keeper a owl:Class .
     TTL
     get project_path("zoo")
-    assert_select ".includes", /No other project is included/
-    assert_select "#dlg-include select option", "base"
-    post project_review_path("zoo"), params: { op: { action: "add_include", target: "base" } }, as: :turbo_stream
-    assert_select ".diff .add", /owl:imports <http:\/\/ex.org\/base>/
-    post project_changes_path("zoo"), params: { ops: [{ action: "add_include", target: "base" }.to_json] }
-    follow_redirect!
-    assert_select ".include-list a.chip", "base"
+    assert_select ".include-list .chip", "ontologies/zoo.ttl"
+    assert_select ".include-list .chip.ghost", "vendor/base.ttl"
+    assert_select ".include-list li", /not here.*elsewhere/m
+    assert_select "#dlg-import select option[value=vendor]"
 
     get project_tree_path("zoo", "classes")
     assert_select "a.name.included", "base:Animal"
     assert_select "a.name:not(.included)", "Keeper"
     get project_entity_path("zoo", "base:Animal")
-    assert_select ".note a[href=?]", project_entity_path("base", ":Animal"), text: "base"
+    assert_select ".note code", "vendor/base.ttl"
     assert_select "#dlg-rename", 0
     assert_select "#dlg-annotation", 0
-    assert_select "#dlg-child" # a subclass of an included class is this project's own
+    assert_select "#dlg-child" # a subclass of a borrowed class is this project's own
+    post project_review_path("zoo"), params: { op: { action: "set_label", subject: "base:Animal", text: "Beast", lang: "en" } }, as: :turbo_stream
+    assert_select ".warn", /vendor\/base.ttl, which is read-only/
     get project_entity_path("zoo", ":Keeper")
     assert_select "#dlg-rename"
   end
@@ -271,6 +273,10 @@ class PagesTest < ActionDispatch::IntegrationTest
     get export_project_path("fresh", format: :ttl)
     assert_equal "text/turtle", response.media_type
     assert_includes response.body, ":Customer"
+    assert File.exist?(File.join(@dir, "fresh", "ontologies", "sample.ttl"))
+    get "/api/projects/fresh/ontologies"
+    assert_equal [{ "name" => "sample", "file" => "ontologies/sample.ttl", "readonly" => false, "main" => true }],
+                 response.parsed_body["ontologies"].map { |o| o.slice("name", "file", "readonly", "main") }
   end
 
   test "the JSON API serves the same trees and edits" do

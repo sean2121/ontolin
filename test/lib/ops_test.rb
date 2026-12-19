@@ -5,7 +5,7 @@ class OpsTest < Minitest::Test
   def setup
     @dir = Dir.mktmpdir
     FileUtils.cp(Rails.root.join("test/fixtures/files/sample.ttl"), File.join(@dir, "s.ttl"))
-    @p = Ontolin::Project.new(@dir, "s")
+    @p = Ontolin::Project.open(@dir, "s")
   end
 
   def teardown
@@ -59,7 +59,7 @@ class OpsTest < Minitest::Test
       @prefix skos: <http://www.w3.org/2004/02/skos/core#> .
       :Person a owl:Class ; skos:prefLabel "Person"@en .
     TTL
-    g = Ontolin::Project.new(@dir, "g")
+    g = Ontolin::Project.open(@dir, "g")
     Ontolin::Ops.apply(g, [op("set_label", subject: "Person", text: "Human", lang: "en"),
                          op("set_label", subject: "Person", text: "人", lang: "ja")])
     g.flush
@@ -93,7 +93,7 @@ class OpsTest < Minitest::Test
       :isBaseOf a owl:ObjectProperty ; owl:inverseOf :hasBase ; rdfs:domain :Base ; rdfs:range :Pizza .
       :sells a owl:ObjectProperty ; rdfs:domain :Shop ; rdfs:range :Pizza .
     TTL
-    i = Ontolin::Project.new(@dir, "i")
+    i = Ontolin::Project.open(@dir, "i")
     links = ->(id) { Ontolin::View.new(i).entity(i.resolve(id))[:links].transform_values { |rows| rows.map { |r| [r[:p][:id], r[:node][:id]] } } }
     assert_equal({ out: [[":isBaseOf", ":Pizza"]], in: [] }, links.call("Base"))
     assert_equal({ out: [[":hasBase", ":Base"]], in: [[":sells", ":Shop"]] }, links.call("Pizza"))
@@ -106,7 +106,7 @@ class OpsTest < Minitest::Test
       :Hot a owl:Class . :Medium a owl:Class . :Mild a owl:Class . :Sweet a owl:Class ; owl:disjointWith :Mild .
       [ a owl:AllDisjointClasses ; owl:members (:Hot :Medium :Mild) ] .
     TTL
-    d = Ontolin::Project.new(@dir, "d")
+    d = Ontolin::Project.open(@dir, "d")
     disjoint = Ontolin::View.new(d).entity(d.resolve("Mild"))[:axioms][:disjoint_with].map { |tokens| tokens.map { |t| t[:id] } }
     assert_equal [[":Sweet"], [":Hot"], [":Medium"]], disjoint
   end
@@ -114,7 +114,7 @@ class OpsTest < Minitest::Test
   def test_rename_moves_all_triples_and_undo_restores
     Ontolin::Ops.apply(@p, [op("rename", subject: "Customer", target: "Client")])
     @p.flush
-    p2 = Ontolin::Project.new(@dir, "s")
+    p2 = Ontolin::Project.open(@dir, "s")
     refute p2.defined?(p2.resolve("Customer"))
     assert p2.graph.has_statement?(RDF::Statement(p2.resolve("placedBy"), Ontolin::RDFS.range, p2.resolve("Client")))
     p2.undo
@@ -125,7 +125,7 @@ class OpsTest < Minitest::Test
 
   def test_base_is_inferred_without_default_prefix
     File.write(File.join(@dir, "x.ttl"), "<https://schema.org/Thing> a <http://www.w3.org/2000/01/rdf-schema#Class> .\n<https://schema.org/Person> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <https://schema.org/Thing> .\n")
-    x = Ontolin::Project.new(@dir, "x")
+    x = Ontolin::Project.open(@dir, "x")
     assert_equal "https://schema.org/", x.base
     assert_equal "https://schema.org/Person", x.resolve("Person").to_s
   end
@@ -147,7 +147,7 @@ class OpsTest < Minitest::Test
       x:MetaModel rdfs:subClassOf x:Top .
       x:Unused a owl:Class .
     TTL
-    e = Ontolin::Project.new(@dir, "e")
+    e = Ontolin::Project.open(@dir, "e")
     top = Ontolin::View.new(e).tree("class").first[:children]
     assert_equal ["x:Top"], top.map { |n| n[:id] }
     assert_equal ["x:MetaModel"], top[0][:children].map { |n| n[:id] }
@@ -159,7 +159,7 @@ class OpsTest < Minitest::Test
     File.write(File.join(@dir, "n.ttl"), "@prefix : <http://ex.org/a#> .
 :View <http://www.w3.org/2000/01/rdf-schema#subClassOf> <http://ex.org/archimeo/iso42010#ADMetaModel> .
 ")
-    n = Ontolin::Project.new(@dir, "n")
+    n = Ontolin::Project.open(@dir, "n")
     top = Ontolin::View.new(n).tree("class").first[:children]
     assert_equal ["ADMetaModel"], top.map { |x| x[:label] }
     assert_equal "<http://ex.org/archimeo/iso42010#ADMetaModel>", top[0][:id]
@@ -173,7 +173,7 @@ class OpsTest < Minitest::Test
         [ a owl:Restriction ; owl:onProperty :hasTopping ; owl:allValuesFrom [ a owl:Class ; owl:unionOf ( :Mozzarella :TomatoTopping ) ] ] .
       :Cheesey a owl:Class ; owl:equivalentClass [ a owl:Class ; owl:intersectionOf ( :Pizza [ a owl:Restriction ; owl:onProperty :hasTopping ; owl:minQualifiedCardinality 2 ; owl:onClass :Cheese ] ) ] .
     TTL
-    pz = Ontolin::Project.new(@dir, "pz")
+    pz = Ontolin::Project.open(@dir, "pz")
     v = Ontolin::View.new(pz)
     text = ->(ts) { ts.map { |t| t[:kw] || t[:text] || t[:literal] || t[:label] }.join(" ") }
     sub = v.axioms(pz.resolve("Margherita"))[:subclass_of].map(&text).sort
@@ -192,7 +192,7 @@ class OpsTest < Minitest::Test
       :Food a owl:Class .
       :Topping a owl:Class ; rdfs:label "Topping"@en , "トッピング"@ja .
     TTL
-    l = Ontolin::Project.new(@dir, "l")
+    l = Ontolin::Project.open(@dir, "l")
     shown = ->(lang) { Ontolin::View.new(l, lang: lang, render: "label").tree("class").first[:children].map { |n| n[:label] } }
     assert_equal %w[Food PizzaBase トッピング], shown.call("ja").sort
     assert_equal %w[Food PizzaBase Topping], shown.call("de").sort
@@ -206,7 +206,7 @@ class OpsTest < Minitest::Test
       :Both a owl:Class ; skos:prefLabel "Preferred"@en ; rdfs:label "Plain"@en ; :code "B-1" .
       :OnlyPlain a owl:Class ; rdfs:label "Only plain"@en .
     TTL
-    o = Ontolin::Project.new(@dir, "o")
+    o = Ontolin::Project.open(@dir, "o")
     shown = ->(*props) { Ontolin::View.new(o, render: "label", label_props: props.map { |id| o.resolve(id) }).tree("class").first[:children].map { |n| n[:label] }.sort }
     assert_equal ["Only plain", "Preferred"], shown.call
     assert_equal ["Only plain", "Plain"], shown.call("rdfs:label", "skos:prefLabel")
@@ -215,62 +215,121 @@ class OpsTest < Minitest::Test
     assert_equal %w[skos:prefLabel rdfs:label :code], Ontolin::View.new(o).label_candidates.first(3)
   end
 
-  def write_base_and_zoo
-    File.write(File.join(@dir, "base.ttl"), <<~TTL)
+  # A project "zoo" with its own ontology, a second editable one and a borrowed one.
+  def zoo_project
+    root = File.join(@dir, "zoo")
+    FileUtils.mkdir_p([File.join(root, "ontologies"), File.join(root, "vendor")])
+    File.write(File.join(root, "ontologies", "zoo.ttl"), <<~TTL)
+      @prefix : <http://ex.org/zoo#> . @prefix owl: <http://www.w3.org/2002/07/owl#> .
+      :Keeper a owl:Class .
+    TTL
+    File.write(File.join(root, "ontologies", "staff.ttl"), <<~TTL)
+      @prefix : <http://ex.org/staff#> . @prefix owl: <http://www.w3.org/2002/07/owl#> .
+      <http://ex.org/staff> a owl:Ontology .
+      :Role a owl:Class .
+    TTL
+    File.write(File.join(root, "vendor", "base.ttl"), <<~TTL)
       @prefix : <http://ex.org/base#> . @prefix owl: <http://www.w3.org/2002/07/owl#> . @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
       <http://ex.org/base> a owl:Ontology .
       :Animal a owl:Class ; rdfs:label "Animal"@en ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :eats ; owl:someValuesFrom :Food ] .
       :Food a owl:Class .
       :eats a owl:ObjectProperty .
     TTL
-    File.write(File.join(@dir, "zoo.ttl"), <<~TTL)
-      @prefix : <http://ex.org/zoo#> . @prefix owl: <http://www.w3.org/2002/07/owl#> .
-      :Keeper a owl:Class .
-    TTL
+    Ontolin::Project.open(@dir, "zoo")
   end
 
-  def test_an_included_project_is_read_but_not_copied
-    write_base_and_zoo
-    zoo = Ontolin::Project.new(@dir, "zoo")
-    assert_empty zoo.included
-    changes = Ontolin::Ops.apply(zoo, [op("add_include", target: "base")])
-    assert_equal ["<http://ex.org/zoo> a owl:Ontology .", "<http://ex.org/zoo> owl:imports <http://ex.org/base> ."],
-                 Ontolin::Ops.to_json_changes(zoo, changes)[0][:add].map { |l| l.sub("<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>", "a").sub("rdf:type", "a") }
-    assert_equal ["base"], zoo.included.map(&:name)
-
-    # Its terms go by the project's name here and can be referred to.
-    Ontolin::Ops.apply(zoo, [op("add_class", subject: "Dog", target: "base:Animal")])
+  def test_a_project_reads_its_ontologies_as_one
+    zoo = zoo_project
+    assert_equal %w[staff zoo base], zoo.ontologies.map(&:name)
+    assert_equal "zoo", zoo.main.name
     view = Ontolin::View.new(zoo)
     top = view.tree("class").first[:children]
+    assert_equal %w[:Keeper base:Animal base:Food staff:Role], top.map { |n| n[:id] }.sort
     animal = top.find { |n| n[:id] == "base:Animal" }
-    assert_equal "base", animal[:from]
-    assert_equal [":Dog"], animal[:children].map { |n| n[:id] }
+    assert_equal ["vendor/base.ttl", true], animal.values_at(:from, :readonly)
+    assert_equal ["ontologies/staff.ttl", nil], top.find { |n| n[:id] == "staff:Role" }.values_at(:from, :readonly)
     assert_nil top.find { |n| n[:id] == ":Keeper" }[:from]
-    assert_equal ["base:eats"], view.tree("object_property").first[:children].map { |n| n[:id] }
     assert_equal ["base:eats some base:Food"], view.entity(zoo.resolve("base:Animal"))[:axioms][:subclass_of].map { |tokens| tokens.map { |t| t[:id] || t[:kw] }.join(" ") }
-
-    # They stay in their own project.
-    zoo.flush
-    turtle = File.read(File.join(@dir, "zoo.ttl"))
-    assert_includes turtle, "owl:imports"
-    refute_includes turtle, "eats"
-    assert_equal 0, zoo.graph.query({ subject: zoo.resolve("base:Animal") }).count
-
-    Ontolin::Ops.apply(zoo, [op("remove_include", target: "base")])
-    assert_empty zoo.included
-    assert_nil Ontolin::View.new(zoo).tree("class").first[:children].find { |n| n[:iri] == "http://ex.org/base#Animal" }[:from]
-    assert_includes Ontolin::Ops.plan(zoo, [op("remove_include", target: "base")])[0][0].warnings, "base is not included"
+    catalog = File.read(File.join(@dir, "zoo", "catalog-v001.xml"))
+    assert_includes catalog, %(<uri name="http://ex.org/base" uri="vendor/base.ttl"/>)
+    assert_includes catalog, %(<uri name="http://ex.org/zoo" uri="ontologies/zoo.ttl"/>)
     zoo.flush
   end
 
-  def test_imports_that_name_no_project_are_reported
+  def test_an_edit_is_written_to_the_file_of_the_term
+    zoo = zoo_project
+    file = ->(name) { zoo.flush; File.read(File.join(@dir, "zoo", "ontologies", "#{name}.ttl")) }
+    changes = Ontolin::Ops.apply(zoo, [
+      op("set_label", subject: "staff:Role", text: "Role", lang: "en"),
+      op("add_class", subject: "Dog", target: "base:Animal"),
+      op("add_class", subject: "staff:Vet", target: "staff:Role")
+    ])
+    assert_empty changes.flat_map(&:warnings)
+    assert_includes file.call("staff"), '"Role"@en'
+    assert_includes file.call("staff"), "Vet"
+    refute_includes file.call("staff"), "Dog"
+    assert_includes file.call("zoo"), "Dog"
+    refute_includes file.call("zoo"), "Role"
+
+    # One undo takes the whole edit back, in both files.
+    zoo.undo
+    refute_includes file.call("staff"), "Vet"
+    refute_includes file.call("zoo"), "Dog"
+  end
+
+  def test_a_vendor_ontology_is_not_edited
+    zoo = zoo_project
+    before = File.read(File.join(@dir, "zoo", "vendor", "base.ttl"))
+    [op("set_label", subject: "base:Animal", text: "Beast", lang: "en"), op("delete_entity", subject: "base:Food"),
+     op("rename", subject: "base:Animal", target: "base:Beast"), op("add_class", subject: "base:Plant")].each do |o|
+      change = Ontolin::Ops.apply(zoo, [o]).first
+      assert_match(/vendor\/base\.ttl, which is read-only/, change.warnings.join, o["action"])
+      assert_empty change.add + change.remove
+    end
+    # A term of this project may refer to a borrowed one.
+    assert_empty Ontolin::Ops.apply(zoo, [op("add_class", subject: "Dog", target: "base:Animal")]).flat_map(&:warnings)
+    zoo.flush
+    assert_equal before, File.read(File.join(@dir, "zoo", "vendor", "base.ttl"))
+  end
+
+  def test_an_import_is_declared_in_the_main_ontology
+    zoo = zoo_project
+    changes = Ontolin::Ops.apply(zoo, [op("add_include", target: "base")])
+    assert_equal ["<http://ex.org/zoo> a owl:Ontology .", "<http://ex.org/zoo> owl:imports <http://ex.org/base> ."],
+                 Ontolin::Ops.to_json_changes(zoo, changes)[0][:add].map { |l| l.sub("rdf:type", "a") }
+    zoo.flush
+    assert_includes File.read(File.join(@dir, "zoo", "ontologies", "zoo.ttl")), "owl:imports"
+    Ontolin::Ops.apply(zoo, [op("remove_include", target: "base")])
+    assert_includes Ontolin::Ops.plan(zoo, [op("remove_include", target: "base")])[0][0].warnings, "base is not imported"
+    assert_includes Ontolin::Ops.plan(zoo, [op("add_include", target: "nope")])[0][0].warnings, "no ontology named nope in this project"
+    zoo.flush
+  end
+
+  def test_imports_that_name_no_ontology_here_are_reported
     File.write(File.join(@dir, "m.ttl"), <<~TTL)
       @prefix : <http://ex.org/m#> . @prefix owl: <http://www.w3.org/2002/07/owl#> .
       <http://ex.org/m> a owl:Ontology ; owl:imports <http://ex.org/elsewhere> .
     TTL
-    m = Ontolin::Project.new(@dir, "m")
-    assert_empty m.included
+    m = Ontolin::Project.open(@dir, "m") # a loose file becomes a project of its own
+    assert File.exist?(File.join(@dir, "m", "ontologies", "m.ttl"))
     assert_equal ["http://ex.org/elsewhere"], m.missing_imports.map(&:to_s)
+  end
+
+  def test_an_added_file_is_named_after_its_ontology
+    zoo = zoo_project
+    turtle = "@prefix owl: <http://www.w3.org/2002/07/owl#> . <http://ex.org/lib/Farm.owl> a owl:Ontology . <http://ex.org/lib/Farm.owl#Barn> a owl:Class ."
+    added = zoo.import_turtle(turtle, folder: "vendor")
+    assert_equal "vendor/farm.ttl", added.location
+    assert added.readonly?
+    assert zoo.defined?(RDF::URI("http://ex.org/lib/Farm.owl#Barn"))
+    assert_raises(Ontolin::Error) { zoo.import_turtle(turtle) } # the name is taken, in vendor/
+
+    fresh = Ontolin::Project.create(@dir, "fresh")
+    fresh.import_turtle(File.read(Rails.root.join("test/fixtures/files/sample.ttl")))
+    assert_equal ["sample"], fresh.ontologies.map(&:name) # the empty starting file is gone
+    assert_equal "http://example.org/sample#Customer", fresh.resolve("Customer").to_s
+    fresh.flush
+    zoo.flush
   end
 
   def test_property_trees_like_protege
@@ -281,7 +340,7 @@ class OpsTest < Minitest::Test
       :hasCalories a owl:DatatypeProperty .
       :note a owl:AnnotationProperty .
     TTL
-    pp = Ontolin::Project.new(@dir, "pp")
+    pp = Ontolin::Project.open(@dir, "pp")
     v = Ontolin::View.new(pp)
     obj = v.tree("object_property")
     assert_equal ["owl:topObjectProperty"], obj.map { |n| n[:id] }
@@ -319,7 +378,7 @@ class OpsTest < Minitest::Test
       :B a owl:Class ; rdfs:label "B en"@en, "B plain" .
       :C a owl:Class ; rdfs:label "C en"@en, "C pt"@pt .
     TTL
-    l = Ontolin::Project.new(@dir, "l")
+    l = Ontolin::Project.open(@dir, "l")
     v = Ontolin::View.new(l, lang: "ja", render: "label")
     assert_equal ["A ja", "B plain", "C en"], %w[A B C].map { |n| v.label(l.resolve(n)) }
   end

@@ -15,7 +15,7 @@ module OntologyContext
   def project_name = params[:project_id] || (params[:id] if controller_name == "projects")
 
   def current_project
-    @current_project ||= Ontolin::Project.open(data_dir, project_name).tap(&:refresh_includes)
+    @current_project ||= Ontolin::Project.open(data_dir, project_name)
   end
 
   # Language used to pick labels: the browser's first preference.
@@ -40,9 +40,9 @@ module OntologyContext
     current_project.memo([:outline, ui_lang, render_mode, label_props]) { Outline.new(ontology_view) }
   end
 
-  # The terms of this ontology (or of its includes) among the ids an answer names.
+  # The terms of this project among the ids an answer names.
   def known_terms(ids)
-    graph = current_project.view_graph
+    graph = current_project.graph
     view = ontology_view
     Array(ids).filter_map do |id|
       uri = current_project.resolve(id) rescue nil

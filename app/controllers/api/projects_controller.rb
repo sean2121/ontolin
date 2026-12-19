@@ -24,6 +24,13 @@ module Api
 
     def tree = render(json: { base: current_project.base, **outline.trees })
 
+    def ontologies
+      render json: {
+        ontologies: current_project.ontologies.map { |o| { name: o.name, file: o.location, iri: o.ontology_iri.to_s, readonly: o.readonly?, main: o.equal?(current_project.main), imports: o.imports.map(&:to_s) } },
+        missing_imports: current_project.missing_imports.map(&:to_s)
+      }
+    end
+
     def entity = render(json: ontology_view.entity(current_project.resolve(params[:id])))
 
     def search = render(json: ontology_view.search(params[:q]))
@@ -45,12 +52,16 @@ module Api
     end
 
     def import
-      WRITE_LOCK.synchronize { current_project.import_turtle(request.raw_post.force_encoding("UTF-8")) }
-      render json: { ok: true }
+      ontology = WRITE_LOCK.synchronize do
+        current_project.import_turtle(request.raw_post.force_encoding("UTF-8"), folder: params[:folder].presence || "ontologies", name: params[:name])
+      end
+      render json: { ok: true, ontology: ontology.name, file: ontology.location }
     end
 
     def export
-      send_data current_project.to_turtle, type: "text/turtle", filename: "#{current_project.name}.ttl"
+      ontology = params[:ontology].present? ? current_project.ontology(params[:ontology]) : current_project.main
+      raise Ontolin::Error, "no ontology named #{params[:ontology]}" unless ontology
+      send_data ontology.to_turtle, type: "text/turtle", filename: "#{ontology.name}.ttl"
     end
 
     private

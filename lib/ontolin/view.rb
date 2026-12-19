@@ -35,9 +35,7 @@ module Ontolin
     # label_props: the annotation properties to take that value from, tried from first to last.
     def initialize(project, lang: nil, render: "name", label_props: nil)
       @p = project
-      @g = project.view_graph # with the terms of included projects
-      @included = project.included
-      @owners = {}
+      @g = project.graph # every ontology of the project
       @lang = lang
       @render = render == "label" ? "label" : "name"
       @label_props = label_props.presence || LABEL_PROPS
@@ -93,22 +91,13 @@ module Ontolin
     # without a declared prefix, by name only (ADMetaModel), as in Protégé.
     def node(uri)
       n = { iri: uri.to_s, id: @p.compact(uri), label: display(uri) }
-      (from = owner(uri)) ? n.merge(from: from) : n
+      o = @p.owner_of(uri)
+      return n if o.nil? || o.equal?(@p.main)
+      o.readonly? ? n.merge(from: o.location, readonly: true) : n.merge(from: o.location)
     end
 
-    # Name of the included project a term belongs to; nil for this project's own terms.
-    def owner(uri)
-      return nil if @included.empty? || @p.local?(uri)
-      @owners.fetch(uri) do
-        by_namespace = @included.find { |o| o.local?(uri) }
-        # A term from a third namespace belongs to the include that describes it, unless this project does too.
-        described = @included.find { |o| o.graph.has_subject?(uri) } unless by_namespace || @p.graph.has_subject?(uri)
-        @owners[uri] = (by_namespace || described)&.name
-      end
-    end
-
-    # In this project's namespace or that of an included one.
-    def member?(uri) = @p.local?(uri) || @included.any? { |o| o.local?(uri) }
+    # In the namespace of one of the project's ontologies.
+    def member?(uri) = @p.local?(uri)
 
     def display(uri)
       id = @p.compact(uri)

@@ -41,7 +41,7 @@ module Ontolin
     # Don't generate system test files.
     config.generators.system_tests = nil
 
-    # Projects are Turtle files in this directory.
+    # Projects are folders of Turtle files in this directory.
     config.x.data_dir = ENV.fetch("DATA_DIR", File.expand_path("../data", __dir__))
 
     # A local tool has no deployment secret: keep a generated one next to the data.

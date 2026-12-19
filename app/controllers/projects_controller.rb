@@ -37,11 +37,15 @@ class ProjectsController < ApplicationController
   def import
     file = params[:file]
     raise Ontolin::Error, "choose a Turtle file to import" unless file.respond_to?(:read)
-    WRITE_LOCK.synchronize { current_project.import_turtle(file.read.force_encoding("UTF-8")) }
+    WRITE_LOCK.synchronize do
+      current_project.import_turtle(file.read.force_encoding("UTF-8"), folder: params[:folder].presence || "ontologies", name: params[:name])
+    end
     redirect_to project_path(current_project), status: :see_other
   end
 
   def export
-    send_data current_project.to_turtle, type: "text/turtle", filename: "#{current_project.name}.ttl"
+    ontology = params[:ontology].present? ? current_project.ontology(params[:ontology]) : current_project.main
+    raise Ontolin::Error, "no ontology named #{params[:ontology]}" unless ontology
+    send_data ontology.to_turtle, type: "text/turtle", filename: "#{ontology.name}.ttl"
   end
 end
