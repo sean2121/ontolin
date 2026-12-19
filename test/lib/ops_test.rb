@@ -186,6 +186,23 @@ class OpsTest < Minitest::Test
     assert_equal [":Pizza"], v.entity(pz.resolve("Cheesey"))[:path].drop(1).map { |n| n[:id] }
   end
 
+  # Many expressions: enough lookups that a predicate is fetched whole, and blank nodes are found in what was fetched.
+  def test_class_expressions_of_many_classes
+    classes = (1..40).map do |i|
+      ":C#{i} a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :has ; owl:allValuesFrom [ a owl:Class ; owl:unionOf ( :A#{i} :B#{i} ) ] ] ."
+    end
+    File.write(File.join(@dir, "many.ttl"), <<~TTL)
+      @prefix : <http://ex.org/m#> . @prefix owl: <http://www.w3.org/2002/07/owl#> . @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+      #{classes.join("\n")}
+    TTL
+    many = Ontolin::Project.open(@dir, "many")
+    v = Ontolin::View.new(many)
+    text = ->(ts) { ts.map { |t| t[:kw] || t[:text] || t[:literal] || t[:label] }.join(" ") }
+    (1..40).each do |i|
+      assert_equal ["has only ( A#{i} or B#{i} )"], v.axioms(many.resolve("C#{i}"))[:subclass_of].map(&text)
+    end
+  end
+
   def test_label_mode_uses_preferred_languages_only
     File.write(File.join(@dir, "l.ttl"), <<~TTL)
       @prefix : <http://ex.org/l#> . @prefix owl: <http://www.w3.org/2002/07/owl#> . @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .

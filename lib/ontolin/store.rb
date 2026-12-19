@@ -60,7 +60,7 @@ module Ontolin
         @stamps[iri.to_s] = value
       end
 
-      def query(iris, s = nil, p = nil, o = nil)
+      def query(iris, s = nil, p = nil, o = nil, _nodes = nil)
         pattern = { subject: s, predicate: p, object: o }.compact
         found = iris.flat_map { |g| @graphs[g.to_s]&.query(pattern).to_a }
         iris.size > 1 ? found.uniq : found
@@ -146,13 +146,17 @@ module Ontolin
                    "INSERT DATA { GRAPH <#{META}> { #{ref(iri)} <#{STAMP}> #{term(RDF::Literal.new(value.to_s))} } }")
       end
 
-      def query(iris, s = nil, p = nil, o = nil)
+      # nodes: a table of the blank nodes read so far ({ id => node }). rdf.rb tells blank nodes apart by
+      # object, not by id, in hashes and sets: with the table, one blank node is one object for its reader.
+      def query(iris, s = nil, p = nil, o = nil, nodes = nil)
         return [] if iris.empty?
         open = { s: s, p: p, o: o }.select { |_, v| v.nil? }.keys
         return (ask(iris, s, p, o) ? [RDF::Statement(s, p, o)] : []) if open.empty?
         pattern = [s ? term(s) : "?s", p ? term(p) : "?p", o ? term(o) : "?o"].join(" ")
         found = rows("SELECT DISTINCT #{open.map { |v| "?#{v}" }.join(' ')} #{from(iris)} WHERE { #{pattern} }")
-        found.map { |r| RDF::Statement(s || value(r["s"]), p || value(r["p"]), o || value(r["o"])) }
+        nodes&.store(s.id, s) if s&.node? && !nodes.key?(s.id)
+        nodes&.store(o.id, o) if o&.node? && !nodes.key?(o.id)
+        found.map { |r| RDF::Statement(s || value(r["s"], nodes), p || value(r["p"]), o || value(r["o"], nodes)) }
       end
 
       def ask(iris, s = nil, p = nil, o = nil)
@@ -217,10 +221,10 @@ module Ontolin
         RDF::NTriples.serialize(t)
       end
 
-      def value(v)
+      def value(v, nodes = nil)
         case v["type"]
-        when "uri" then v["value"].start_with?(SKOLEM) ? RDF::Node.new(v["value"].delete_prefix(SKOLEM)) : RDF::URI(v["value"])
-        when "bnode" then RDF::Node.new(v["value"])
+        when "uri" then v["value"].start_with?(SKOLEM) ? node(v["value"].delete_prefix(SKOLEM), nodes) : RDF::URI(v["value"])
+        when "bnode" then node(v["value"], nodes)
         else
           if v["xml:lang"] then RDF::Literal.new(v["value"], language: v["xml:lang"].to_sym)
           elsif v["datatype"] && v["datatype"] != XSD.string.to_s then RDF::Literal.new(v["value"], datatype: RDF::URI(v["datatype"]))
@@ -228,6 +232,8 @@ module Ontolin
           end
         end
       end
+
+      def node(id, nodes) = nodes ? (nodes[id] ||= RDF::Node.new(id)) : RDF::Node.new(id)
 
       def check(res)
         raise Error, "store error #{res.code}: #{res.body.to_s.strip[0, 300]}" unless res.is_a?(Net::HTTPSuccess)
@@ -267,6 +273,7 @@ module Ontolin
         @predicates = {}
         @direct = {}
         @misses = Hash.new(0)
+        @nodes = {}
       end
 
       def query(pattern = {})
@@ -280,9 +287,9 @@ module Ontolin
         elsif p
           index = o ? wanted(p) : whole(p)
           return (o ? index[:o][o] || [] : index[:all]) if index
-          @direct[[p, o]] ||= @store.query(@iris, nil, p, o)
+          @direct[[p, o]] ||= @store.query(@iris, nil, p, o, @nodes)
         elsif o
-          @direct[[nil, o]] ||= @store.query(@iris, nil, nil, o)
+          @direct[[nil, o]] ||= @store.query(@iris, nil, nil, o, @nodes)
         else
           statements
         end
@@ -294,7 +301,7 @@ module Ontolin
         !query({ subject: st.subject, predicate: st.predicate, object: st.object }.compact).empty?
       end
 
-      def statements = (@all ||= @store.query(@iris))
+      def statements = (@all ||= @store.query(@iris, nil, nil, nil, @nodes))
 
       def each_statement(&block) = statements.each(&block)
 
@@ -309,7 +316,7 @@ module Ontolin
       private
 
       def about(s)
-        @subjects[s] ||= @all ? (@by_subject ||= @all.group_by(&:subject))[s] || [] : @store.query(@iris, s)
+        @subjects[s] ||= @all ? (@by_subject ||= @all.group_by(&:subject))[s] || [] : @store.query(@iris, s, nil, nil, @nodes)
       end
 
       # The index of a predicate, once it is worth fetching whole; nil until then.
@@ -319,7 +326,7 @@ module Ontolin
 
       def whole(p)
         @predicates[p] ||= begin
-          all = @store.query(@iris, nil, p)
+          all = @store.query(@iris, nil, p, nil, @nodes)
           { all: all, s: all.group_by(&:subject), o: all.group_by(&:object) }
         end
       end
