@@ -33,11 +33,13 @@ class EntityPage
   end
 
   def id = e[:id]
+  # Name of the included project this term belongs to; such terms are edited there.
+  def included_from = e[:from]
+  def readonly? = builtin? || included_from.present?
   def label = e[:label]
   def iri = e[:iri]
   def kinds = e[:kinds]
   def path = e[:path]
-  def props = e[:props]
   def tab = Outline.tab_for(kinds)
 
   def class? = kinds.include?("class")
@@ -90,7 +92,7 @@ class EntityPage
 
   def axioms = e[:axioms] || { equivalent_to: [], subclass_of: [], disjoint_with: [] }
   def description_empty?
-    axioms.values.all?(&:empty?) && props.empty? && relations.empty? && incoming.empty? && referenced_by.empty? && !builtin? &&
+    axioms.values.all?(&:empty?) && relations.empty? && incoming.empty? && referenced_by.empty? && !builtin? &&
       !(concept? && (parents.any? || children.any?))
   end
   # Named superclasses first, then class expressions.

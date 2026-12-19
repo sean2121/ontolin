@@ -10,7 +10,7 @@
     <%= javascript_importmap_tags %>
   </head>
   <body>
-    <div class="app" data-controller="outline">
+    <div class="app" data-controller="outline panes">
       <%= render "shared/topbar" %>
       <% if current_project? %>
         <%= render "shared/sidebar" %>
@@ -22,8 +22,8 @@
           <div id="error"><%= render "shared/error", message: alert if alert %></div>
           <%= yield %>
         </div>
-        <%= render "shared/dock" if current_project? %>
       </main>
+      <%= render "shared/chat" if current_project? %>
     </div>
     <%= render "shared/preferences" if current_project? %>
     <%= render "shared/dialog", id: "dlg-project", title: "New project", url: projects_path, submit: "Create", fields: [

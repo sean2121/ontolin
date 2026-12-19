@@ -1,6 +1,6 @@
 <%# A built-in root (owl:Thing ...) starts open with its children in place; every other level loads when opened. %>
 <% kids = n[:children] || [] %>
-<% name = link_to n[:label], e_path(n[:id]), class: "name", title: n[:id], data: { turbo_frame: "main" } %>
+<% name = link_to n[:label], e_path(n[:id]), class: "name#{" included" if n[:from]}", title: n[:from] ? "#{n[:id]} (included from #{n[:from]})" : n[:id], data: { turbo_frame: "main" } %>
 <li>
   <% if kids.any? %>
     <% open = tab[:rooted] && depth.zero? %>

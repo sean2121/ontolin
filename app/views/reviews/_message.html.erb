@@ -1,0 +1,11 @@
+<%# One exchange in the assistant's log: what was asked (when typed), then the reply. %>
+<div class="msg" id="<%= id %>">
+  <% if text.present? %><p class="msg-user"><%= text %></p><% end %>
+  <% if error %>
+    <p class="msg-error" role="alert"><%= error %></p>
+  <% elsif changes.empty? %>
+    <%= render "reviews/answer", summary: summary, terms: terms %>
+  <% else %>
+    <%= render "reviews/review", changes: changes, summary: summary, reply: id %>
+  <% end %>
+</div>

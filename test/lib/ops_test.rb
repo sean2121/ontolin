@@ -215,6 +215,64 @@ class OpsTest < Minitest::Test
     assert_equal %w[skos:prefLabel rdfs:label :code], Ontolin::View.new(o).label_candidates.first(3)
   end
 
+  def write_base_and_zoo
+    File.write(File.join(@dir, "base.ttl"), <<~TTL)
+      @prefix : <http://ex.org/base#> . @prefix owl: <http://www.w3.org/2002/07/owl#> . @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+      <http://ex.org/base> a owl:Ontology .
+      :Animal a owl:Class ; rdfs:label "Animal"@en ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :eats ; owl:someValuesFrom :Food ] .
+      :Food a owl:Class .
+      :eats a owl:ObjectProperty .
+    TTL
+    File.write(File.join(@dir, "zoo.ttl"), <<~TTL)
+      @prefix : <http://ex.org/zoo#> . @prefix owl: <http://www.w3.org/2002/07/owl#> .
+      :Keeper a owl:Class .
+    TTL
+  end
+
+  def test_an_included_project_is_read_but_not_copied
+    write_base_and_zoo
+    zoo = Ontolin::Project.new(@dir, "zoo")
+    assert_empty zoo.included
+    changes = Ontolin::Ops.apply(zoo, [op("add_include", target: "base")])
+    assert_equal ["<http://ex.org/zoo> a owl:Ontology .", "<http://ex.org/zoo> owl:imports <http://ex.org/base> ."],
+                 Ontolin::Ops.to_json_changes(zoo, changes)[0][:add].map { |l| l.sub("<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>", "a").sub("rdf:type", "a") }
+    assert_equal ["base"], zoo.included.map(&:name)
+
+    # Its terms go by the project's name here and can be referred to.
+    Ontolin::Ops.apply(zoo, [op("add_class", subject: "Dog", target: "base:Animal")])
+    view = Ontolin::View.new(zoo)
+    top = view.tree("class").first[:children]
+    animal = top.find { |n| n[:id] == "base:Animal" }
+    assert_equal "base", animal[:from]
+    assert_equal [":Dog"], animal[:children].map { |n| n[:id] }
+    assert_nil top.find { |n| n[:id] == ":Keeper" }[:from]
+    assert_equal ["base:eats"], view.tree("object_property").first[:children].map { |n| n[:id] }
+    assert_equal ["base:eats some base:Food"], view.entity(zoo.resolve("base:Animal"))[:axioms][:subclass_of].map { |tokens| tokens.map { |t| t[:id] || t[:kw] }.join(" ") }
+
+    # They stay in their own project.
+    zoo.flush
+    turtle = File.read(File.join(@dir, "zoo.ttl"))
+    assert_includes turtle, "owl:imports"
+    refute_includes turtle, "eats"
+    assert_equal 0, zoo.graph.query({ subject: zoo.resolve("base:Animal") }).count
+
+    Ontolin::Ops.apply(zoo, [op("remove_include", target: "base")])
+    assert_empty zoo.included
+    assert_nil Ontolin::View.new(zoo).tree("class").first[:children].find { |n| n[:iri] == "http://ex.org/base#Animal" }[:from]
+    assert_includes Ontolin::Ops.plan(zoo, [op("remove_include", target: "base")])[0][0].warnings, "base is not included"
+    zoo.flush
+  end
+
+  def test_imports_that_name_no_project_are_reported
+    File.write(File.join(@dir, "m.ttl"), <<~TTL)
+      @prefix : <http://ex.org/m#> . @prefix owl: <http://www.w3.org/2002/07/owl#> .
+      <http://ex.org/m> a owl:Ontology ; owl:imports <http://ex.org/elsewhere> .
+    TTL
+    m = Ontolin::Project.new(@dir, "m")
+    assert_empty m.included
+    assert_equal ["http://ex.org/elsewhere"], m.missing_imports.map(&:to_s)
+  end
+
   def test_property_trees_like_protege
     File.write(File.join(@dir, "pp.ttl"), <<~TTL)
       @prefix : <http://ex.org/pp#> . @prefix owl: <http://www.w3.org/2002/07/owl#> . @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .

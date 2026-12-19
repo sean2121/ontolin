@@ -17,6 +17,35 @@
         <div class="stat"><span class="stat-n"><%= n %></span><span class="stat-l"><%= dot(kind) %><%= label %></span></div>
       <% end %>
     </div>
+    <%# Includes: other projects whose terms can be read and referred to here. %>
+    <% included = current_project.included; missing = current_project.missing_imports %>
+    <% others = project_names - [current_project.name] - included.map(&:name) %>
+    <section class="panel includes">
+      <h2>Includes<% if others.any? %><button class="link panel-add" popovertarget="dlg-include">Add</button><% end %></h2>
+      <% if included.empty? && missing.empty? %><p class="muted">No other project is included.</p><% end %>
+      <ul class="include-list">
+        <% included.each do |other| %>
+          <li>
+            <%= link_to other.name, project_path(other), class: "chip", data: { turbo_frame: "_top" } %>
+            <code><%= other.ontology_iri %></code>
+            <% if current_project.imports.any? { |iri| other.ontology_iris.include?(Ontolin::Project.normalize_iri(iri)) } %>
+              <%= button_to "Remove", project_review_path(current_project), class: "link danger",
+                    params: { op: { action: "remove_include", target: other.name }, summary: "Stop including #{other.name}." } %>
+            <% else %>
+              <span class="muted">through another include</span>
+            <% end %>
+          </li>
+        <% end %>
+        <% missing.each do |iri| %>
+          <li><span class="chip ghost">not here</span><code><%= iri %></code><span class="muted">Import this ontology as a project to see its terms.</span></li>
+        <% end %>
+      </ul>
+    </section>
+    <% if others.any? %>
+      <%= render "shared/dialog", id: "dlg-include", title: "Include a project", url: project_review_path(current_project),
+            hidden: { "op[action]" => "add_include", "summary" => "Include another project." },
+            fields: [{ name: "op[target]", label: "Project", options: others }] %>
+    <% end %>
     <% if stats.sum { |_, n, _| n }.zero? %>
       <section class="panel start">
         <h2>Start by describing your domain</h2>

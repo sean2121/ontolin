@@ -15,7 +15,7 @@ module OntologyContext
   def project_name = params[:project_id] || (params[:id] if controller_name == "projects")
 
   def current_project
-    @current_project ||= Ontolin::Project.open(data_dir, project_name)
+    @current_project ||= Ontolin::Project.open(data_dir, project_name).tap(&:refresh_includes)
   end
 
   # Language used to pick labels: the browser's first preference.
@@ -29,12 +29,25 @@ module OntologyContext
   # Annotation properties labels are taken from, in order; nil means the default (skos:prefLabel, rdfs:label).
   def label_props = nil
 
+  # The language model the reader chose for plain-language edits; nil means the configured default.
+  def llm_model = nil
+
   def ontology_view
     Ontolin::View.new(current_project, lang: ui_lang, render: render_mode, label_props: label_props)
   end
 
   def outline
     current_project.memo([:outline, ui_lang, render_mode, label_props]) { Outline.new(ontology_view) }
+  end
+
+  # The terms of this ontology (or of its includes) among the ids an answer names.
+  def known_terms(ids)
+    graph = current_project.view_graph
+    view = ontology_view
+    Array(ids).filter_map do |id|
+      uri = current_project.resolve(id) rescue nil
+      view.node(uri).merge(kinds: view.kinds(uri)) if uri && graph.has_subject?(uri)
+    end.uniq { |n| n[:iri] }
   end
 
   def changes_for(ops)

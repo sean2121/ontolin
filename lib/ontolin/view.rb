@@ -35,7 +35,9 @@ module Ontolin
     # label_props: the annotation properties to take that value from, tried from first to last.
     def initialize(project, lang: nil, render: "name", label_props: nil)
       @p = project
-      @g = project.graph
+      @g = project.view_graph # with the terms of included projects
+      @included = project.included
+      @owners = {}
       @lang = lang
       @render = render == "label" ? "label" : "name"
       @label_props = label_props.presence || LABEL_PROPS
@@ -90,13 +92,28 @@ module Ontolin
     # Terms from other namespaces are shown with their declared prefix (eo:EnterpriseObject);
     # without a declared prefix, by name only (ADMetaModel), as in Protégé.
     def node(uri)
-      { iri: uri.to_s, id: @p.compact(uri), label: display(uri) }
+      n = { iri: uri.to_s, id: @p.compact(uri), label: display(uri) }
+      (from = owner(uri)) ? n.merge(from: from) : n
     end
+
+    # Name of the included project a term belongs to; nil for this project's own terms.
+    def owner(uri)
+      return nil if @included.empty? || @p.local?(uri)
+      @owners.fetch(uri) do
+        by_namespace = @included.find { |o| o.local?(uri) }
+        # A term from a third namespace belongs to the include that describes it, unless this project does too.
+        described = @included.find { |o| o.graph.has_subject?(uri) } unless by_namespace || @p.graph.has_subject?(uri)
+        @owners[uri] = (by_namespace || described)&.name
+      end
+    end
+
+    # In this project's namespace or that of an included one.
+    def member?(uri) = @p.local?(uri) || @included.any? { |o| o.local?(uri) }
 
     def display(uri)
       id = @p.compact(uri)
       return (@render == "name" ? local_name(uri) : label(uri)) if id.start_with?("<") # no declared prefix (ADMetaModel)
-      return id if !@p.local?(uri)             # other namespaces keep their prefix (eo:EnterpriseObject)
+      return id if !member?(uri)               # other namespaces keep their prefix (eo:EnterpriseObject)
       name = id.start_with?(":") ? id[1..] : id # the default (":") prefix is not shown
       return name unless @render == "label"
       preferred_label(uri) || name             # no label in a preferred language: the prefixed name
@@ -139,7 +156,7 @@ module Ontolin
       queue = local_classes.dup
       while (c = queue.shift)
         class_parents.fetch(c, []).each do |pa|
-          next unless !@p.local?(pa) && pa != OWL.Thing && !found.include?(pa)
+          next unless !member?(pa) && pa != OWL.Thing && !found.include?(pa)
           found << pa
           queue << pa
         end
@@ -154,7 +171,7 @@ module Ontolin
         # Classes with a stated parent, and parents that are only referenced (not declared).
         set.concat(class_parents.keys.select(&:uri?))
         set.concat(class_parents.values.flatten)
-        local = set.select { |u| @p.local?(u) }
+        local = set.select { |u| member?(u) }
         set = local | external_ancestors(local)
       end
       if kind == "object_property"

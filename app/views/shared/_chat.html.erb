@@ -1,0 +1,16 @@
+<%# The assistant, beside the page: questions are answered, requested changes come back as a diff to approve.
+    The log is kept while moving around one project (data-turbo-permanent). Newest reply is first in the markup, shown last. %>
+<aside class="chat" aria-label="Assistant">
+  <div class="resizer" title="Drag to resize; double-click to reset" data-panes-side-param="chat" data-action="pointerdown->panes#grab pointermove->panes#move pointerup->panes#release pointercancel->panes#release dblclick->panes#reset"></div>
+  <h2 class="chat-title">Assistant</h2>
+  <%= tag.div class: "chat-log", id: chat_log_id, data: { turbo_permanent: true } %>
+  <p class="chat-empty">Ask about this ontology, or describe a change. Changes are shown as a diff, and saved only after you approve them.</p>
+  <%= form_with url: project_review_path(current_project), class: "ask",
+        data: { controller: "form", action: "keydown.ctrl+enter->form#submit keydown.meta+enter->form#submit turbo:submit-end->form#reset" } do %>
+    <textarea id="ask-text" name="text" rows="2" required placeholder="Ask about this ontology, or describe a change…"></textarea>
+    <div class="ask-side">
+      <span class="hint"><%= Ontolin::LLM.provider %> · <%= Ontolin::LLM.model(llm_model) %></span>
+      <button type="submit" class="primary" data-turbo-submits-with="Working">Send</button>
+    </div>
+  <% end %>
+</aside>

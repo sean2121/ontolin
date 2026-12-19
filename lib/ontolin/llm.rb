@@ -12,9 +12,10 @@ module Ontolin
     SCHEMA = {
       type: "object",
       additionalProperties: false,
-      required: %w[summary ops],
+      required: %w[summary terms ops],
       properties: {
         summary: { type: "string" },
+        terms: { type: "array", items: { type: "string" } },
         ops: {
           type: "array",
           items: {
@@ -33,7 +34,8 @@ module Ontolin
 
     SYSTEM = <<~PROMPT.freeze
       You edit a lightweight ontology (SKOS + a small subset of OWL) on behalf of a domain expert.
-      Reply only with a JSON object: "summary" (one or two sentences, in the user's language) and "ops" (edit operations).
+      You also answer questions about it.
+      Reply only with a JSON object: "summary" (one or two sentences, in the user's language), "terms" and "ops" (edit operations).
 
       Allowed actions and their fields (unused fields must be null):
       #{Ops::ACTIONS.map { |k, v| "- #{k}: #{v}" }.join("\n")}
@@ -48,7 +50,12 @@ module Ontolin
         Use OWL classes and properties when the user describes kinds of things with attributes and relationships (data structure).
         If the project already uses one style for the topic, follow it.
       - Order ops so that an entity is created before it is referenced.
-      - If the request is ambiguous or cannot be expressed with these actions, return no ops and ask a short question in "summary".
+      - If the user asks a question about the ontology instead of requesting a change, answer it in "summary" from the current
+        ontology only and return no ops. Write the entities you mention by their exact ids from the listing (archi:Relationships, :Customer).
+        Prefer the most general entity that answers the question, and say so when the ontology does not answer it.
+      - "terms": the ids of the existing entities an answer or a question back is about, most relevant first, at most 12.
+        Empty when you return ops.
+      - If a change request is ambiguous or cannot be expressed with these actions, return no ops and ask a short question in "summary".
     PROMPT
 
     module_function
@@ -57,8 +64,53 @@ module Ontolin
       ENV.fetch("LLM_PROVIDER") { ENV["ANTHROPIC_API_KEY"] && !ENV["OPENAI_API_KEY"] ? "anthropic" : "openai" }
     end
 
-    def model
+    MODEL_ID = %r{\A[\w.:/-]{1,100}\z}
+    # OpenAI lists every kind of model; these are not for chat.
+    NOT_CHAT = /embedding|audio|realtime|tts|transcribe|image|search|instruct|moderation/
+    MODELS_TTL = 600
+
+    # The model to use: the reader's choice when given, else the configured default.
+    def model(choice = nil)
+      return choice if choice.to_s.match?(MODEL_ID)
       provider == "anthropic" ? ENV.fetch("ANTHROPIC_MODEL", "claude-opus-5-5") : ENV.fetch("OPENAI_MODEL", "gpt-4.1-mini")
+    end
+
+    # Models the provider offers, newest first, asked from its API and kept for a while.
+    # Only the default when there is no key or the list cannot be fetched.
+    def models
+      key = [provider, ENV["OPENAI_BASE_URL"], ENV["OPENAI_API_KEY"].to_s[-6..], ENV["ANTHROPIC_API_KEY"].to_s[-6..]]
+      cached = @models
+      return cached[:list] if cached && cached[:key] == key && Time.now - cached[:at] < cached[:ttl]
+      list, ttl = begin
+        [([model] + (provider == "anthropic" ? anthropic_models : openai_models)).uniq, MODELS_TTL]
+      rescue StandardError
+        [[model], 60]
+      end
+      @models = { key: key, at: Time.now, ttl: ttl, list: list }
+      list
+    end
+
+    def openai_models
+      base = ENV.fetch("OPENAI_BASE_URL", "https://api.openai.com/v1").chomp("/")
+      official = URI(base).host == "api.openai.com"
+      return [] if official && ENV["OPENAI_API_KEY"].to_s.empty?
+      rows = get_json("#{base}/models", "Authorization" => ("Bearer #{ENV['OPENAI_API_KEY']}" if ENV["OPENAI_API_KEY"])).fetch("data")
+      rows = rows.select { |m| m["id"].match?(/\A(gpt-|o\d|chatgpt-)/) && !m["id"].match?(NOT_CHAT) } if official
+      rows.sort_by { |m| -m["created"].to_i }.map { |m| m["id"] }
+    end
+
+    def anthropic_models
+      return [] if ENV["ANTHROPIC_API_KEY"].to_s.empty?
+      get_json("https://api.anthropic.com/v1/models?limit=100", "x-api-key" => ENV["ANTHROPIC_API_KEY"], "anthropic-version" => "2023-06-01")
+        .fetch("data").map { |m| m["id"] }
+    end
+
+    def get_json(url, headers)
+      uri = URI(url)
+      req = Net::HTTP::Get.new(uri, headers.compact)
+      res = Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == "https", open_timeout: 3, read_timeout: 6) { |h| h.request(req) }
+      raise Error, "listing models failed: #{res.code}" unless res.is_a?(Net::HTTPSuccess)
+      JSON.parse(res.body)
     end
 
     def user_message(listing, request)
@@ -71,16 +123,19 @@ module Ontolin
       MSG
     end
 
-    def propose(listing, request)
-      text = provider == "anthropic" ? call_anthropic(user_message(listing, request)) : call_openai(user_message(listing, request))
+    def propose(listing, request, model: nil)
+      model = self.model(model)
+      message = user_message(listing, request)
+      text = provider == "anthropic" ? call_anthropic(message, model) : call_openai(message, model)
       result = JSON.parse(text)
       raise Error, "LLM returned an unexpected shape" unless result.is_a?(Hash) && result["ops"].is_a?(Array)
+      result["terms"] = Array(result["terms"]).grep(String)
       result
     rescue JSON::ParserError
       raise Error, "LLM did not return valid JSON"
     end
 
-    def call_openai(message)
+    def call_openai(message, model)
       base = ENV.fetch("OPENAI_BASE_URL", "https://api.openai.com/v1").chomp("/")
       uri = URI("#{base}/chat/completions")
       body = {
@@ -99,7 +154,7 @@ module Ontolin
       choice["content"].to_s
     end
 
-    def call_anthropic(message)
+    def call_anthropic(message, model)
       require "anthropic"
       client = Anthropic::Client.new
       msg = client.messages.create(

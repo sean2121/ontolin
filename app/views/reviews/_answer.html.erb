@@ -1,0 +1,14 @@
+<%# A reply without changes: an answer to a question (or a question back), with links to the terms it is about. %>
+<h3 class="sr-only">Answer</h3>
+<div class="review answer">
+  <div class="review-head">
+    <div>
+      <p><%= link_terms(summary) %></p>
+    </div>
+  </div>
+  <% if terms.any? %>
+    <div class="chips answer-terms">
+      <% terms.each do |n| %><%= link_to e_path(n[:id]), class: "chip", title: n[:iri], data: { turbo_frame: "main" } do %><%= dot_for(n[:kinds]) %><%= n[:label] %><% end %><% end %>
+    </div>
+  <% end %>
+</div>

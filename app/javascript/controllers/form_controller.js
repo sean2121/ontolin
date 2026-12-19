@@ -13,4 +13,11 @@ export default class extends Controller {
   close() { this.element.closest("[popover]")?.hidePopover() }
 
   reset(event) { if (event.detail.success) this.element.reset() }
+
+  // A sent form that stays on the page (an applied proposal in the assistant's log) cannot be sent twice.
+  done(event) {
+    if (!event.detail.success) return
+    this.element.classList.add("done")
+    for (const control of this.element.querySelectorAll("button, input")) control.disabled = true
+  }
 }

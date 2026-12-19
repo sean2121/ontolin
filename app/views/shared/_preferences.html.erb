@@ -15,6 +15,12 @@
         <% end %>
       </ol>
     </fieldset>
+    <fieldset class="prefs">
+      <legend>Language model</legend>
+      <% model = Ontolin::LLM.model(llm_model) %>
+      <div class="field"><%= select_tag :model, options_for_select((Ontolin::LLM.models + [model]).uniq, model), id: "pref-model", "aria-label": "Language model" %></div>
+      <p class="prefs-note">Used for plain-language edits. From <%= Ontolin::LLM.provider %>; the default is <%= Ontolin::LLM.model %>.</p>
+    </fieldset>
     <div class="dialog-foot">
       <button type="button" class="ghost" popovertarget="dlg-preferences" popovertargetaction="hide">Cancel</button>
       <button type="submit" class="primary">Apply</button>

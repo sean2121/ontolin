@@ -27,6 +27,8 @@ module Ontolin
       "set_domain" => "subject=property, domain=class (replaces)",
       "set_range" => "subject=property, range=class or xsd type (replaces)",
       "add_property_value" => "subject=individual, property, target=IRI value or null, text=literal value",
+      "add_include" => "target=name of another project (its terms can then be read and referred to here)",
+      "remove_include" => "target=name of an included project",
       "rename" => "subject=old id, target=new id (moves every triple)",
       "delete_entity" => "subject (removes every triple that mentions it)"
     }.freeze
@@ -85,6 +87,7 @@ module Ontolin
     def build(p, g, op, c)
       action = op["action"]
       raise Error, "unknown action: #{action.inspect}" unless ACTIONS.key?(action)
+      return build_include(p, g, op, c) if action.end_with?("_include")
       s = p.resolve(op["subject"]) or raise Error, "#{action}: subject is required"
       t = p.resolve(op["target"])
       text = op["text"]
@@ -184,6 +187,24 @@ module Ontolin
       raise Error, "#{p.compact(s)} not found" if %w[rename delete_entity].include?(action) && c.remove.empty?
       if !(CREATE_ACTIONS + %w[rename delete_entity]).include?(action) && !g.has_subject?(s)
         c.warnings << "#{p.compact(s)} is not defined yet"
+      end
+    end
+
+    # An include is an owl:imports from this project's ontology to the other project's.
+    def build_include(p, g, op, c)
+      name = op["target"] or raise Error, "#{op["action"]}: target (a project name) is required"
+      raise Error, "a project cannot include itself" if name == p.name
+      other = Project.open(p.dir, name)
+      ontology = p.ontology_iri
+      if op["action"] == "add_include"
+        declared = RDF::Statement(ontology, RDF.type, OWL.Ontology)
+        c.add << declared unless g.has_statement?(declared)
+        c.add << RDF::Statement(ontology, OWL.imports, other.ontology_iri)
+        c.warnings << "#{name} is already included" if p.included.include?(other)
+      else
+        iris = other.ontology_iris
+        c.remove.concat(g.query({ predicate: OWL.imports }).select { |st| iris.include?(Project.normalize_iri(st.object)) })
+        raise Error, "#{name} is not included" if c.remove.empty?
       end
     end
 

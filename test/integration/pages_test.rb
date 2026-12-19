@@ -136,6 +136,68 @@ class PagesTest < ActionDispatch::IntegrationTest
     assert_select ".graph .gl.more", 0
   end
 
+  test "a project includes another and shows its terms read-only" do
+    File.write(File.join(@dir, "base.ttl"), <<~TTL)
+      @prefix : <http://ex.org/base#> . @prefix owl: <http://www.w3.org/2002/07/owl#> . @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+      <http://ex.org/base> a owl:Ontology .
+      :Animal a owl:Class ; rdfs:label "Animal"@en .
+    TTL
+    File.write(File.join(@dir, "zoo.ttl"), <<~TTL)
+      @prefix : <http://ex.org/zoo#> . @prefix owl: <http://www.w3.org/2002/07/owl#> .
+      :Keeper a owl:Class .
+    TTL
+    get project_path("zoo")
+    assert_select ".includes", /No other project is included/
+    assert_select "#dlg-include select option", "base"
+    post project_review_path("zoo"), params: { op: { action: "add_include", target: "base" } }, as: :turbo_stream
+    assert_select ".diff .add", /owl:imports <http:\/\/ex.org\/base>/
+    post project_changes_path("zoo"), params: { ops: [{ action: "add_include", target: "base" }.to_json] }
+    follow_redirect!
+    assert_select ".include-list a.chip", "base"
+
+    get project_tree_path("zoo", "classes")
+    assert_select "a.name.included", "base:Animal"
+    assert_select "a.name:not(.included)", "Keeper"
+    get project_entity_path("zoo", "base:Animal")
+    assert_select ".note a[href=?]", project_entity_path("base", ":Animal"), text: "base"
+    assert_select "#dlg-rename", 0
+    assert_select "#dlg-annotation", 0
+    assert_select "#dlg-child" # a subclass of an included class is this project's own
+    get project_entity_path("zoo", ":Keeper")
+    assert_select "#dlg-rename"
+  end
+
+  test "the reader chooses the language model" do
+    get project_path("sample")
+    default = Ontolin::LLM.model
+    assert_select ".chat .hint", /#{Regexp.escape(default)}/
+    assert_select "#pref-model option[selected]", default
+    patch display_project_path("sample"), params: { mode: "name", model: "some-model-2" }
+    get project_path("sample")
+    assert_select ".chat .hint", /some-model-2/
+    assert_select "#pref-model option[selected]", "some-model-2"
+    patch display_project_path("sample"), params: { mode: "name", model: "not a model id" }
+    get project_path("sample")
+    assert_select ".chat .hint", /#{Regexp.escape(default)}/
+  end
+
+  test "a question is answered with links to the terms it is about" do
+    reply = { "summary" => "It is :Customer, placed through :placedBy (not nope:X).", "ops" => [], "terms" => [":Customer", ":Missing", "nope:X", ":Customer"] }
+    original = Ontolin::LLM.method(:propose)
+    Ontolin::LLM.define_singleton_method(:propose) { |*, **| reply }
+    begin
+      post project_review_path("sample"), params: { text: "Which class is the customer?" }, as: :turbo_stream
+    ensure
+      Ontolin::LLM.define_singleton_method(:propose, original)
+    end
+    assert_select "turbo-stream[action=prepend][target=chat-log-sample] .msg-user", "Which class is the customer?"
+    assert_select ".review-head p a[href=?]", project_entity_path("sample", ":Customer"), text: "Customer"
+    assert_select ".review-head p a[href=?]", project_entity_path("sample", ":placedBy")
+    assert_select ".review-head p", /not nope:X/
+    assert_select ".answer-terms a.chip", 1
+    assert_select "button", text: "Apply selected", count: 0
+  end
+
   test "an unknown prefix is reported on the page" do
     get project_entity_path("sample", "nope:X")
     assert_response :not_found

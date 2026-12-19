@@ -16,12 +16,17 @@ class ProjectsController < ApplicationController
     redirect_to project_path(name), status: :see_other
   end
 
-  # Names or Labels (the sidebar switch), and the annotation properties labels come from, in order.
+  # Preferences: Names or Labels (also the sidebar switch), the annotation properties labels come from,
+  # in order, and the language model for plain-language edits.
   def display
     cookies[:render] = { value: params[:mode] == "label" ? "label" : "name", expires: 1.year }
     if params[:props]
       iris = params[:props].to_unsafe_h.sort_by { |i, _| i.to_i }.filter_map { |_, id| current_project.resolve(id)&.to_s }.uniq
       iris.empty? ? cookies.delete(:label_props) : cookies[:label_props] = { value: iris.join(" "), expires: 1.year }
+    end
+    if params.key?(:model)
+      model = params[:model].to_s[Ontolin::LLM::MODEL_ID]
+      model.nil? || model == Ontolin::LLM.model ? cookies.delete(:model) : cookies[:model] = { value: model, expires: 1.year }
     end
     redirect_back fallback_location: project_path(current_project), status: :see_other
   end

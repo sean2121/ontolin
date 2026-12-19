@@ -23,7 +23,6 @@ module Ontolin
   NAME_PATTERN = /\A[A-Za-z0-9_-]{1,64}\z/
 
   # One project = one Turtle file in the data directory.
-  # One project = one Turtle file in the data directory.
   #
   # Projects are parsed once and kept in memory (Project.open). Edits replace the
   # in-memory graph right away; the Turtle file is written by a background writer,
@@ -32,10 +31,12 @@ module Ontolin
   class Project
     UNDO_DEPTH = 20
 
-    attr_reader :name, :prefixes, :path, :graph
+    attr_reader :name, :prefixes, :path, :graph, :dir
 
     @cache = {}
     @cache_lock = Mutex.new
+    @indexes = {}
+    @index_lock = Mutex.new
 
     class << self
       def list(dir)
@@ -64,6 +65,54 @@ module Ontolin
       def forget(dir, name)
         @cache_lock.synchronize { @cache.delete(File.join(dir, "#{name}.ttl")) }
       end
+
+      # The project an owl:imports IRI names: the one that declares that ontology, or uses it as its namespace.
+      def find_by_iri(dir, iri)
+        name = index(dir)[normalize_iri(iri)]
+        name && open(dir, name)
+      rescue Error
+        nil
+      end
+
+      # "http://ex.org/onto#", "http://ex.org/onto/" and "http://ex.org/onto" name the same ontology.
+      def normalize_iri(iri) = iri.to_s.sub(%r{[#/]+\z}, "")
+
+      private
+
+      # { ontology IRI => project name } for a data directory, rebuilt when a file there changes.
+      def index(dir)
+        files = Dir.glob(File.join(dir, "*.ttl")).sort
+        stamp = files.map { |f| [f, File.mtime(f).to_r] }
+        @index_lock.synchronize do
+          cached = @indexes[dir]
+          next cached[:map] if cached && cached[:stamp] == stamp
+          map = {}
+          files.each do |f|
+            name = File.basename(f, ".ttl")
+            ontology_iris(dir, name, f).each { |iri| map[iri] ||= name } if name.match?(NAME_PATTERN)
+          end
+          @indexes[dir] = { stamp: stamp, map: map }
+          map
+        end
+      end
+
+      # Kept in a small file next to the snapshot, so finding an import does not load every project.
+      def ontology_iris(dir, name, file)
+        meta = File.join(dir, ".cache", "#{name}.iris")
+        mtime = File.mtime(file).to_r
+        data = (Marshal.load(File.binread(meta)) rescue nil) if File.exist?(meta)
+        return data[:iris] if data && data[:mtime] == mtime
+        loaded = @cache_lock.synchronize { @cache.key?(file) }
+        iris = open(dir, name).ontology_iris
+        forget(dir, name) unless loaded
+        FileUtils.mkdir_p(File.dirname(meta))
+        File.binwrite(meta, Marshal.dump({ mtime: mtime, iris: iris }))
+        iris
+      rescue Error
+        []
+      end
+
+      public
     end
 
     def initialize(dir, name)
@@ -131,10 +180,99 @@ module Ontolin
     end
 
 
-    # Caches a value for the current graph (the graph object is replaced on every edit).
+    # Caches a value for the current graphs: this project's and those it includes
+    # (a graph object is replaced on every edit).
     def memo(key)
-      @memo = { graph: @graph } unless @memo && @memo[:graph].equal?(@graph)
+      stamp = [@graph, *included.map(&:graph)]
+      fresh = @memo && @memo[:stamp].size == stamp.size && @memo[:stamp].zip(stamp).all? { |a, b| a.equal?(b) }
+      @memo = { stamp: stamp } unless fresh
       @memo.fetch(key) { @memo[key] = yield }
+    end
+
+    # --- includes (owl:imports) ---
+    # A project includes another by importing its ontology IRI. The included terms can be read and
+    # referred to here; they stay in their own project and are edited there.
+
+    # The IRI this project is imported by: its declared ontology, else its namespace.
+    def ontology_iri
+      declared = @graph.query({ predicate: RDF.type, object: OWL.Ontology }).map(&:subject).select(&:uri?)
+      declared.find { |o| @graph.query({ subject: o, predicate: OWL.imports }).any? } || declared.first ||
+        RDF::URI(Project.normalize_iri(base))
+    end
+
+    def ontology_iris
+      declared = @graph.query({ predicate: RDF.type, object: OWL.Ontology }).map(&:subject).select(&:uri?)
+      (declared + [base]).map { |iri| Project.normalize_iri(iri) }.uniq
+    end
+
+    def imports
+      @imports = nil unless @imports_for.equal?(@graph)
+      @imports_for = @graph
+      @imports ||= @graph.query({ predicate: OWL.imports }).map(&:object).select(&:uri?).uniq
+    end
+
+    # The projects this one includes, directly or through another include; each once.
+    def included
+      refresh_includes unless @included && @included_for.equal?(@graph)
+      @included
+    end
+
+    # Imports that name no project here (their terms show by name only).
+    def missing_imports
+      included
+      @missing_imports
+    end
+
+    # Looks again at which projects the imports name. Done once per request, since other projects
+    # may have been added or reloaded; an edit to this project does it by itself.
+    def refresh_includes
+      seen = { name => true }
+      found = []
+      missing = []
+      queue = imports.map { |iri| [iri, true] }
+      while (iri, direct = queue.shift)
+        other = Project.find_by_iri(@dir, iri)
+        next (missing << iri if direct) unless other
+        next if seen[other.name]
+        seen[other.name] = true
+        found << other
+        queue.concat(other.imports.map { |i| [i, false] })
+      end
+      @included_for = @graph
+      @all_prefixes = nil
+      @missing_imports = missing
+      @included = found
+    end
+
+    # What a reader sees: this project's statements and those of the projects it includes.
+    # Edits never go through it (see fork_graph).
+    def view_graph
+      others = included
+      return @graph if others.empty?
+      memo(:view_graph) do
+        graph = fork_graph
+        others.each_with_index do |other, i|
+          # Blank node ids are only unique within one file.
+          nodes = Hash.new { |h, n| h[n] = RDF::Node.new("inc#{i}#{n.id}") }
+          graph.insert(*other.graph.statements.map do |st|
+            st.to_a.any?(&:node?) ? RDF::Statement(*st.to_a.map { |t| t.node? ? nodes[t] : t }) : st
+          end)
+        end
+        graph
+      end
+    end
+
+    # Prefixes for reading and writing terms: this project's own, then those of the included projects.
+    # An included project's default namespace goes by the project's name (pizza:Margherita).
+    def all_prefixes
+      others = included
+      return @prefixes if others.empty?
+      @all_prefixes ||= others.each_with_object(@prefixes.dup) do |other, all|
+        other.prefixes.each do |prefix, ns|
+          prefix = other.name.to_sym if prefix == :""
+          all[prefix] = ns if prefix.to_s.match?(/\A[A-Za-z][\w-]*\z/) && !all.key?(prefix) && !all.value?(ns)
+        end
+      end
     end
 
     # Mutable copy of the current graph. O(1): RDF::Repository shares structure and copies on write.
@@ -170,7 +308,7 @@ module Ontolin
     def to_turtle(graph = @graph)
       namespaces = Set.new
       graph.each_term { |t| namespaces << t.to_s[/\A.*[#\/]/] if t.uri? }
-      used = @prefixes.select { |k, v| k == :"" || namespaces.any? { |ns| ns.start_with?(v) } }
+      used = all_prefixes.select { |k, v| k == :"" || namespaces.any? { |ns| ns.start_with?(v) } }
       RDF::Turtle::Writer.buffer(prefixes: used) { |w| graph.each_statement { |st| w << st } }
     end
 
@@ -255,7 +393,7 @@ module Ontolin
       t = t[1..-2] if t.start_with?("<") && t.end_with?(">")
       return RDF::URI(t) if t.match?(%r{\A[a-z][a-z0-9+.-]*:(//|[^/\s]+:)}i) || t.start_with?("urn:")
       if (m = t.match(/\A([A-Za-z][\w-]*)?:(.*)\z/))
-        ns = @prefixes[m[1].to_s.to_sym]
+        ns = all_prefixes[m[1].to_s.to_sym]
         raise Error, "unknown prefix: #{m[1]}" unless ns
         return RDF::URI(ns + m[2])
       end
@@ -264,7 +402,7 @@ module Ontolin
 
     def compact(uri)
       s = uri.to_s
-      best = @prefixes.select { |_, ns| s.start_with?(ns) && s.length > ns.length }.max_by { |_, ns| ns.length }
+      best = all_prefixes.select { |_, ns| s.start_with?(ns) && s.length > ns.length }.max_by { |_, ns| ns.length }
       best ? "#{best[0]}:#{s[best[1].length..]}" : "<#{s}>"
     end
 

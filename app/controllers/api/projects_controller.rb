@@ -35,8 +35,8 @@ module Api
     def ask
       text = body["text"].to_s.strip
       return render(json: { error: "text is required" }, status: :bad_request) if text.empty?
-      result = Ontolin::LLM.propose(ontology_view.listing, text)
-      render json: { summary: result["summary"], changes: changes_for(result["ops"]) }
+      result = Ontolin::LLM.propose(ontology_view.listing, text, model: llm_model)
+      render json: { summary: result["summary"], terms: known_terms(result["terms"]), changes: changes_for(result["ops"]) }
     end
 
     def undo
@@ -60,6 +60,9 @@ module Api
     def ui_lang = params[:lang].presence || super
 
     def render_mode = params[:render] == "label" ? "label" : "name"
+
+    # "model" in the body or the query of /ask
+    def llm_model = (params[:model] || body["model"]).to_s[Ontolin::LLM::MODEL_ID]
 
     # ?label_props=skos:altLabel,rdfs:label
     def label_props = params[:label_props].to_s.split(",").filter_map { |id| current_project.resolve(id) }.presence

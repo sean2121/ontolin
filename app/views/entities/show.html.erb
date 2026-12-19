@@ -22,6 +22,10 @@
       </div>
       <% if p.thing? %>
         <div class="toolbar"><button popovertarget="dlg-child">Subclass</button></div>
+      <% elsif p.included_from %>
+        <div class="toolbar">
+          <% if p.class? || p.concept? %><button popovertarget="dlg-child"><%= p.class? ? "Subclass" : "Narrower" %></button><% end %>
+        </div>
       <% elsif !p.builtin? %>
         <div class="toolbar">
           <% if p.class? || p.concept? %><button popovertarget="dlg-child"><%= p.class? ? "Subclass" : "Narrower" %></button><% end %>
@@ -33,6 +37,9 @@
     </div>
 
     <% if p.builtin? %><p class="note"><%= p.builtin_text %></p><% end %>
+    <% if p.included_from %>
+      <p class="note">Included from <%= link_to p.included_from, included_entity_path(p), data: { turbo_frame: "_top" } %>. Open it there to edit this term.</p>
+    <% end %>
 
     <% if (graph = p.graph) %>
       <%= render "graph", graph: graph, id: p.id %>
@@ -57,10 +64,12 @@
             <span class="box ghost">any</span>
           <% end %>
         </div>
-        <div class="sig-tools">
-          <button class="link" popovertarget="dlg-domain">Change domain</button>
-          <button class="link" popovertarget="dlg-range">Change range</button>
-        </div>
+        <% unless p.readonly? %>
+          <div class="sig-tools">
+            <button class="link" popovertarget="dlg-domain">Change domain</button>
+            <button class="link" popovertarget="dlg-range">Change range</button>
+          </div>
+        <% end %>
       </section>
     <% end %>
 
@@ -76,14 +85,14 @@
     %>
     <div class="panels">
       <section class="panel">
-        <h2>Annotations<% unless p.builtin? %><button class="link panel-add" popovertarget="dlg-annotation">Add</button><% end %></h2>
+        <h2>Annotations<% unless p.readonly? %><button class="link panel-add" popovertarget="dlg-annotation">Add</button><% end %></h2>
         <% if p.annotations.empty? %><p class="muted">No annotations.</p><% end %>
         <%# Each value is edited and removed on its own row, under the property it is stated with. %>
         <% edited = [] %>
         <% icon = ->(d) { tag.svg(tag.path(d: d), viewBox: "0 0 16 16", width: 14, height: 14, aria: { hidden: true }) } %>
         <% p.annotations.each do |prop, name, terms| %>
           <% group.call(name, terms, title: prop) do |t|
-               next term(t) if p.builtin?
+               next term(t) if p.readonly?
                edited << [prop, t]
                value = { subject: p.id, property: prop, text: t[:literal], lang: t[:lang] }
                safe_join([term(t), tag.span(class: "row-tools") do
@@ -109,9 +118,6 @@
         <% if p.builtin? %>
           <% group.call(p.thing? ? "Top-level classes" : "Top-level properties", children) { |n| ref(n) } %>
         <% end %>
-        <% if p.class? && !p.thing? %>
-          <% group.call("Properties", p.props, title: "Properties whose domain is this class or one of its superclasses") { |pr| prop_row(pr) } %>
-        <% end %>
         <% p.relations.each { |prop, name, terms| group.call(name, terms, title: prop) { |t| term(t) } } %>
         <% p.incoming.each { |prop, name, terms| group.call(name, terms, title: prop) { |t| term(t) } } %>
         <% p.referenced_by.each { |prop, nodes| group.call("Referenced by (#{prop.delete_prefix(":")})", nodes, title: "Terms that point here through #{prop}") { |n| ref(n) } } %>
@@ -126,7 +132,7 @@
     long = %w[skos:definition rdfs:comment dcterms:description skos:scopeNote]
     lang = ->(value) { { name: "op[lang]", label: "Language", value: value, short: true } }
   %>
-  <% unless p.builtin? %>
+  <% unless p.readonly? %>
     <%= render "shared/dialog", id: "dlg-rename", title: "Rename #{p.id}", url: project_review_path(current_project), hidden: subject.merge("op[action]" => "rename"),
           fields: [{ name: "op[target]", label: "New id", value: p.id.delete_prefix(":"), required: true }] %>
     <%= render "shared/dialog", id: "dlg-annotation", title: "Add annotation", url: project_review_path(current_project), hidden: subject.merge("op[action]" => "add_annotation"),
@@ -145,7 +151,7 @@
           fields: [{ name: "op[subject]", label: "Id", placeholder: "UpperCamelCase", required: true },
                    { name: "op[text]", label: "Label" }, { name: "op[lang]", label: "Language", value: p.lang, short: true }] %>
   <% end %>
-  <% if p.property? && !p.builtin? %>
+  <% if p.property? && !p.readonly? %>
     <%= render "shared/dialog", id: "dlg-domain", title: "Set domain", url: project_review_path(current_project), hidden: subject.merge("op[action]" => "set_domain"),
           fields: [{ name: "op[domain]", label: "Class", value: domain.first&.dig(:id), required: true }] %>
     <%= render "shared/dialog", id: "dlg-range", title: "Set range", url: project_review_path(current_project), hidden: subject.merge("op[action]" => "set_range"),

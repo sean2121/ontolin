@@ -4,10 +4,29 @@ module ApplicationHelper
     id.include?("/") ? lookup_project_entities_path(current_project, term: id, **params) : project_entity_path(current_project, id, **params)
   end
 
+  # The same term in the project it is included from.
+  def included_entity_path(page)
+    id = Ontolin::Project.open(Rails.configuration.x.data_dir, page.included_from).compact(RDF::URI(page.iri))
+    id.include?("/") ? lookup_project_entities_path(page.included_from, term: id) : project_entity_path(page.included_from, id)
+  end
+
   # Link to a term, shown in the main pane.
   def ref(node, css = "ref")
     link_to node[:label], e_path(node[:id]), class: css, title: node[:iri], data: { turbo_frame: "main" }
   end
+
+  # Prefixed names in a sentence (archi:Relationships, :Customer) that name a term here become links to it.
+  def link_terms(text)
+    graph = current_project.view_graph
+    parts = text.to_s.split(/((?<![\w\/:])(?:[A-Za-z][\w-]*)?:[A-Za-z_][\w-]*)/)
+    safe_join(parts.each_with_index.map do |part, i|
+      uri = (current_project.resolve(part) rescue nil) if i.odd?
+      uri && graph.has_subject?(uri) ? ref(ontology_view.node(uri)) : part
+    end)
+  end
+
+  # The assistant's log of one project; it stays in place while moving around that project.
+  def chat_log_id = "chat-log-#{current_project.name}"
 
   def dot(kind) = tag.i(class: "dot #{kind}")
 
@@ -25,16 +44,6 @@ module ApplicationHelper
     else
       tag.span(t[:blank], class: "muted")
     end
-  end
-
-  # A property a class can have: name, range, and the superclass it comes from when inherited.
-  def prop_row(pr)
-    parts = [ref(pr)]
-    if (range = pr[:range])
-      parts << tag.span("→", class: "punct") << (range[:id].start_with?("xsd:") ? tag.code(range[:id]) : ref(range))
-    end
-    parts << tag.span("from", class: "muted") << ref(pr[:from]) if pr[:from]
-    tag.span(safe_join(parts, " "), class: "expr")
   end
 
   # One class expression in Manchester syntax: named terms are links, keywords are highlighted.
