@@ -181,6 +181,18 @@ class PagesTest < ActionDispatch::IntegrationTest
     assert_select ".chat .hint", /#{Regexp.escape(default)}/
   end
 
+  test "the theme is chosen in preferences" do
+    get project_path("sample")
+    assert_select "body[data-theme]", 0
+    patch display_project_path("sample"), params: { mode: "name", theme: "light" }
+    get project_path("sample")
+    assert_select "body[data-theme=light]"
+    assert_select "#pref-theme-light[checked]"
+    patch display_project_path("sample"), params: { mode: "name", theme: "" }
+    get project_path("sample")
+    assert_select "body[data-theme]", 0
+  end
+
   test "a question is answered with links to the terms it is about" do
     reply = { "summary" => "It is :Customer, placed through :placedBy (not nope:X).", "ops" => [], "terms" => [":Customer", ":Missing", "nope:X", ":Customer"] }
     original = Ontolin::LLM.method(:propose)

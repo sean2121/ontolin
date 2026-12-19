@@ -29,6 +29,9 @@
   --display: "Space Grotesk", var(--sans);
   --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
 }
+/* A theme chosen in Preferences wins over the system's. It is set on <body>, which is what changes between pages. */
+:root:has(body[data-theme="light"]) { color-scheme: light; }
+:root:has(body[data-theme="dark"]) { color-scheme: dark; }
 * { box-sizing: border-box; min-width: 0; }
 html, body { height: 100%; margin: 0; }
 body { background: var(--bg); color: var(--ink); font: 15px/1.55 var(--sans); overflow: hidden; }

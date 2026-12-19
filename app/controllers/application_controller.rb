@@ -1,7 +1,7 @@
 class ApplicationController < ActionController::Base
   include OntologyContext
 
-  helper_method :current_project, :current_project?, :project_name, :project_names, :ui_lang, :render_mode, :label_props, :llm_model, :ontology_view, :outline
+  helper_method :current_project, :current_project?, :project_name, :project_names, :ui_lang, :render_mode, :label_props, :llm_model, :theme, :ontology_view, :outline
 
   rescue_from Ontolin::Error do |e|
     if request.get?
@@ -16,6 +16,9 @@ class ApplicationController < ActionController::Base
   def current_project? = project_name.present?
 
   def render_mode = cookies[:render] == "label" ? "label" : "name"
+
+  # "light" or "dark"; nil follows the system.
+  def theme = cookies[:theme].to_s[/\A(light|dark)\z/]
 
   def llm_model = cookies[:model].to_s[Ontolin::LLM::MODEL_ID]
 

@@ -9,7 +9,7 @@
     <%= stylesheet_link_tag :app, "data-turbo-track": "reload" %>
     <%= javascript_importmap_tags %>
   </head>
-  <body>
+  <%= tag.body data: { theme: theme } do %>
     <div class="app" data-controller="outline panes">
       <%= render "shared/topbar" %>
       <% if current_project? %>
@@ -30,5 +30,5 @@
           { name: "name", label: "Name", placeholder: "sales-domain", required: true },
           { name: "base", label: "Namespace IRI", placeholder: "http://example.org/sales-domain#" }
         ] %>
-  </body>
+  <% end %>
 </html>

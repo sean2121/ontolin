@@ -24,6 +24,9 @@ class ProjectsController < ApplicationController
       iris = params[:props].to_unsafe_h.sort_by { |i, _| i.to_i }.filter_map { |_, id| current_project.resolve(id)&.to_s }.uniq
       iris.empty? ? cookies.delete(:label_props) : cookies[:label_props] = { value: iris.join(" "), expires: 1.year }
     end
+    if params.key?(:theme)
+      %w[light dark].include?(params[:theme]) ? cookies[:theme] = { value: params[:theme], expires: 1.year } : cookies.delete(:theme)
+    end
     if params.key?(:model)
       model = params[:model].to_s[Ontolin::LLM::MODEL_ID]
       model.nil? || model == Ontolin::LLM.model ? cookies.delete(:model) : cookies[:model] = { value: model, expires: 1.year }

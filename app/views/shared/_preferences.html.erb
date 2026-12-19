@@ -1,4 +1,4 @@
-<%# Preferences: how terms are shown. Kept in cookies, so they apply to every project. %>
+<%# Preferences: how terms are shown, the model and the theme. Kept in cookies, so they apply to every project. %>
 <% candidates = ontology_view.label_candidates %>
 <% chosen = (label_props || Ontolin::View::LABEL_PROPS).map { |u| current_project.compact(u) } %>
 <div popover id="dlg-preferences" class="dialog">
@@ -20,6 +20,12 @@
       <% model = Ontolin::LLM.model(llm_model) %>
       <div class="field"><%= select_tag :model, options_for_select((Ontolin::LLM.models + [model]).uniq, model), id: "pref-model", "aria-label": "Language model" %></div>
       <p class="prefs-note">Used for plain-language edits. From <%= Ontolin::LLM.provider %>; the default is <%= Ontolin::LLM.model %>.</p>
+    </fieldset>
+    <fieldset class="prefs">
+      <legend>Appearance</legend>
+      <% [["", "Same as system"], %w[light Light], %w[dark Dark]].each do |value, name| %>
+        <label class="choice"><%= radio_button_tag :theme, value, theme.to_s == value, id: "pref-theme-#{value.presence || 'system'}" %> <%= name %></label>
+      <% end %>
     </fieldset>
     <div class="dialog-foot">
       <button type="button" class="ghost" popovertarget="dlg-preferences" popovertargetaction="hide">Cancel</button>
