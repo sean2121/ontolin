@@ -3,6 +3,7 @@ require "tmpdir"
 
 class PagesTest < ActionDispatch::IntegrationTest
   setup do
+    Ontolin.store.reset!
     @dir = Dir.mktmpdir
     FileUtils.cp(file_fixture("sample.ttl"), File.join(@dir, "sample.ttl"))
     @configured_dir = Rails.configuration.x.data_dir

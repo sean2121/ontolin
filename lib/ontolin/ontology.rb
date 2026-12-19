@@ -22,17 +22,17 @@ module Ontolin
 
   NAME_PATTERN = /\A[A-Za-z0-9_-]{1,64}\z/
 
-  # One ontology = one Turtle file of a project (see Project).
+  # One ontology = one Turtle file of a project (see Project), held as one named graph of the store.
   #
-  # Ontologies are parsed once and kept in memory (Ontology.open). Edits replace the
-  # in-memory graph right away; the Turtle file is written by a background writer,
-  # because serializing large vocabularies (100k triples) takes tens of seconds in pure Ruby.
-  # A Marshal snapshot in the project's state directory makes restarts fast.
+  # The store is what is read and edited: an edit is one small update there, visible at once.
+  # The Turtle file follows: a background writer rewrites it after an edit (serializing a large
+  # vocabulary takes tens of seconds in pure Ruby), and a file changed outside is loaded again.
   class Ontology
     UNDO_DEPTH = 20
 
-    # location: the file's path inside its project ("BPMN/BPMN.ttl"); name: its file name in lower case ("bpmn").
-    attr_reader :name, :prefixes, :path, :graph, :location
+    # location: the file's path inside its project ("BPMN/BPMN.ttl"); name: its file name in lower case ("bpmn");
+    # iri: the named graph it is in; version: counts the edits, for caches.
+    attr_reader :name, :prefixes, :path, :location, :iri, :version
     # Prefixes of the other ontologies of the project, for writing references to their terms.
     attr_accessor :shared_prefixes
 
@@ -40,11 +40,11 @@ module Ontolin
     @cache_lock = Mutex.new
 
     class << self
-      def open(path, state_dir, root = File.dirname(path))
+      def open(path, state_dir, root = File.dirname(path), project = File.basename(root))
         @cache_lock.synchronize do
           cached = @cache[path]
           return cached if cached&.current?
-          @cache[path] = new(path, state_dir, root)
+          @cache[path] = cached ? cached.tap(&:sync) : new(path, state_dir, root, project)
         end
       end
 
@@ -54,134 +54,127 @@ module Ontolin
 
       # "http://ex.org/onto#", "http://ex.org/onto/" and "http://ex.org/onto" name the same ontology.
       def normalize_iri(iri) = iri.to_s.sub(%r{[#/]+\z}, "")
+
+      def graph_iri(project, location)
+        RDF::URI("#{Store::GRAPHS}#{project}/#{location.gsub(/[^A-Za-z0-9._~\/-]/) { |c| c.bytes.map { |b| format('%%%02X', b) }.join }}")
+      end
     end
 
-    def initialize(path, state_dir, root = File.dirname(path))
+    def initialize(path, state_dir, root = File.dirname(path), project = File.basename(root))
       @path = path
       @name = File.basename(path, ".ttl").downcase.gsub(/[^a-z0-9_-]+/, "-")
       @location = path.delete_prefix("#{root}/")
+      @iri = Ontology.graph_iri(project, @location)
       @state_dir = state_dir
       @shared_prefixes = {}
-      @undo = []
       @version = 0
-      @written = 0
+      @scheduled = 0 # writes of the file asked for
+      @written = 0   # and done
       @write_lock = Mutex.new
-      load_file
+      sync
     end
+
+    def store = Ontolin.store
 
     # Borrowed from elsewhere: anything under a vendor/ folder stays as it is.
     def readonly? = "/#{@location}".include?("/vendor/")
 
-    # Name for this file's snapshot and earlier versions.
+    # Name for this file's earlier versions.
     def state_key = @location.delete_suffix(".ttl").gsub(/[^A-Za-z0-9_-]+/, "__")
 
-    # True while the in-memory graph matches (or is ahead of) the file on disk.
+    # True while the store has what the file has (or is ahead of it, with a write on its way).
     def current?
       dirty? || (File.exist?(@path) && @mtime == File.mtime(@path))
     end
 
     def dirty?
-      @written < @version
+      @written < @scheduled
+    end
+
+    # Loads the file into the store, unless the store already has this very file.
+    def sync
+      text = File.read(@path)
+      @mtime = File.mtime(@path)
+      @prefixes = STANDARD_PREFIXES.merge(Ontology.scan_prefixes(text))
+      stamp = file_stamp
+      unless store.stamp(@iri) == stamp
+        store.load(@iri, text)
+        store.stamp!(@iri, stamp)
+      end
+      changed
+    end
+
+    # "@prefix eo: <http://...> ." and "PREFIX eo: <http://...>" declarations of a Turtle text
+    # (at the start of a line, or after another statement on the same line).
+    def self.scan_prefixes(text)
+      text.scan(/(?:^|\.)[ \t]*(?:@prefix|PREFIX)[ \t]+([A-Za-z][\w.-]*)?:[ \t]*<([^>\s]*)>/i).to_h { |prefix, ns| [prefix.to_s.to_sym, ns] }
     end
 
     def base
-      @prefixes[:""] || @inferred_base || "http://example.org/#{@name}#"
+      @prefixes[:""] || (@inferred_base ||= store.common_namespace(@iri)) || "http://example.org/#{@name}#"
     end
 
-    def snapshot_path
-      File.join(@state_dir, "cache", "#{state_key}.bin")
-    end
-
-    def load_file
-      @mtime = File.mtime(@path)
-      data = (Marshal.load(File.binread(snapshot_path)) rescue nil) if File.exist?(snapshot_path)
-      if data && data[:mtime] == @mtime.to_r
-        @graph = RDF::Repository.new.insert(*data[:statements].map { |t| RDF::Statement(*t) })
-        @prefixes = data[:prefixes]
-      else
-        @graph, prefixes = parse(File.read(@path))
-        @prefixes = STANDARD_PREFIXES.merge(prefixes)
-        write_snapshot
-      end
-      infer_base
-    end
-
-    # Blank node ids are only unique within one file; they get the ontology's name, so that the
-    # ontologies of a project can be read as one graph and a statement still tells where it is from.
-    def parse(text)
-      graph = RDF::Repository.new
-      prefixes = {}
-      nodes = Hash.new { |h, n| h[n] = RDF::Node.new("#{@name.tr('-', '_')}_#{n.id}") }
-      RDF::Turtle::Reader.new(text, validate: true) do |reader|
-        reader.each_statement do |st|
-          graph << (st.to_a.any?(&:node?) ? RDF::Statement(*st.to_a.map { |t| t.node? ? nodes[t] : t }) : st)
-        end
-        reader.prefixes.each { |k, v| prefixes[k.to_s.to_sym] = v.to_s }
-      end
-      [graph, prefixes]
-    rescue RDF::ReaderError => e
-      raise Error, "invalid Turtle: #{e.message}"
-    end
-    # Files without a ":" prefix: the project namespace is the most common namespace among subjects.
-    def infer_base
-      counts = Hash.new(0)
-      @graph.each_subject { |s| counts[s.to_s[/\A.*[#\/]/]] += 1 if s.uri? }
-      @inferred_base = counts.max_by { |_, n| n }&.first
-    end
-
+    # This ontology's statements, as View and Ops read them. A new object after every edit.
+    def graph = (@graph ||= Store::Graph.new(store, [@iri]))
 
     # The IRI this ontology is imported by: the one it declares, else its namespace.
     def ontology_iri
-      declared = @graph.query({ predicate: RDF.type, object: OWL.Ontology }).map(&:subject).select(&:uri?)
-      declared.find { |o| @graph.query({ subject: o, predicate: OWL.imports }).any? } || declared.first ||
+      declared = graph.query({ predicate: RDF.type, object: OWL.Ontology }).map(&:subject).select(&:uri?)
+      declared.find { |o| graph.query({ subject: o, predicate: OWL.imports }).any? } || declared.first ||
         RDF::URI(Ontology.normalize_iri(base))
     end
 
     def ontology_iris
-      declared = @graph.query({ predicate: RDF.type, object: OWL.Ontology }).map(&:subject).select(&:uri?)
+      declared = graph.query({ predicate: RDF.type, object: OWL.Ontology }).map(&:subject).select(&:uri?)
       (declared + [base]).map { |iri| Ontology.normalize_iri(iri) }.uniq
     end
 
     def imports
-      @graph.query({ predicate: OWL.imports }).map(&:object).select(&:uri?).uniq
+      graph.query({ predicate: OWL.imports }).map(&:object).select(&:uri?).uniq
     end
 
-    def empty? = @graph.empty?
+    def empty? = graph.empty?
 
-    # Mutable copy of the current graph. O(1): RDF::Repository shares structure and copies on write.
-    def fork_graph
-      RDF::Repository.new(data: @graph.send(:data))
+    # An edit: statements to add and to remove. The file as it was is kept for undo, unless this
+    # is itself an undo (history: false).
+    def change(add, remove, history: true)
+      store.update(@iri, add, remove)
+      changed
+      schedule_write(history: history)
     end
 
+    # Replaces the whole ontology by a Turtle text; the file as it was is kept for undo.
     def import_turtle(text)
-      graph, prefixes = parse(text)
-      @prefixes = STANDARD_PREFIXES.merge(prefixes)
-      replace_graph(graph)
+      store.load(@iri, text) # raises on invalid Turtle, before anything is replaced
+      flush_writes
+      keep_history
+      File.write(@path, text)
+      adopt_file(text)
     end
 
-    # The graph is never mutated in place: edits build a new graph and swap it in.
-    def replace_graph(graph)
-      @undo.push([@graph, @prefixes])
-      @undo.shift while @undo.size > UNDO_DEPTH
-      @graph = graph
-      infer_base
-      schedule_write
+    # Name of the newest saved earlier version (a timestamp), for undoing after a restart.
+    def last_history
+      Dir.glob(File.join(history_dir, "*.ttl")).max&.then { |f| File.basename(f) }
     end
 
-    def undo
-      if @undo.empty?
-        restore_from_history
-      else
-        @graph, @prefixes = @undo.pop
-        infer_base
-        schedule_write(history: false)
-      end
+    # Puts the newest saved earlier version back.
+    def restore_history
+      flush_writes
+      history = Dir.glob(File.join(history_dir, "*.ttl")).sort
+      raise Error, "nothing to undo" if history.empty?
+      text = File.read(history.last)
+      store.load(@iri, text)
+      FileUtils.mv(history.last, @path)
+      adopt_file(text)
     end
 
-    def to_turtle(graph = @graph)
+    def to_turtle
+      graph = RDF::Repository.new.insert(*store.query([@iri]))
       namespaces = Set.new
       graph.each_term { |t| namespaces << t.to_s[/\A.*[#\/]/] if t.uri? }
-      used = @shared_prefixes.reject { |k, v| @prefixes.value?(v) || k == :"" }.merge(@prefixes).select { |k, v| k == :"" || namespaces.any? { |ns| ns.start_with?(v) } }
+      used = @shared_prefixes.reject { |k, v| @prefixes.value?(v) || k == :"" }.merge(@prefixes).select { |k, v|
+        k == :"" || namespaces.any? { |ns| ns.start_with?(v) }
+      }
       RDF::Turtle::Writer.buffer(prefixes: used) { |w| graph.each_statement { |st| w << st } }
     end
 
@@ -190,48 +183,62 @@ module Ontolin
       sleep 0.05 while dirty?
     end
 
+    def local?(uri)
+      uri.to_s.start_with?(base)
+    end
+
     private
 
-    def schedule_write(history: true)
+    def file_stamp = "#{File.mtime(@path).to_r}-#{File.size(@path)}"
+
+    # The store changed: what was read from it is stale.
+    def changed
       @version += 1
-      version = @version
-      graph = @graph
+      @graph = nil
+      @inferred_base = nil
+    end
+
+    # The file now is what the store has.
+    def adopt_file(text)
+      @mtime = File.mtime(@path)
+      @prefixes = STANDARD_PREFIXES.merge(Ontology.scan_prefixes(text))
+      store.stamp!(@iri, file_stamp)
+      changed
+    end
+
+    alias flush_writes flush
+
+    def schedule_write(history: true)
+      turn = (@scheduled += 1)
       Thread.new do
         @write_lock.synchronize do
-          next if version < @version # a newer edit will write
+          next if turn < @scheduled # a newer edit will write
           keep_history if history
           tmp = "#{@path}.tmp"
-          write_turtle(tmp, graph)
+          write_turtle(tmp)
           File.rename(tmp, @path)
           @mtime = File.mtime(@path)
-          write_snapshot(graph)
-          @written = version
+          store.stamp!(@iri, file_stamp)
+          @written = turn
         end
       rescue StandardError => e
         warn "[ontolin] writing #{@path} failed: #{e.class}: #{e.message}"
-        @written = [@written, version].max # the edit stays in memory; do not leave flush waiting forever
+        @written = [@written, turn].max # the edit stays in the store; do not leave flush waiting forever
       end
     end
 
     # Serializing Turtle is slow, CPU-bound Ruby (seconds even for a small ontology). In a thread it
     # stalls every request of the server until it is done, so it runs in a child process.
-    def write_turtle(path, graph)
-      return File.write(path, to_turtle(graph)) unless Process.respond_to?(:fork)
+    def write_turtle(path)
+      return File.write(path, to_turtle) unless Process.respond_to?(:fork)
       pid = fork do
-        File.write(path, to_turtle(graph))
+        File.write(path, to_turtle)
         exit!(0)
       rescue Exception # rubocop:disable Lint/RescueException -- the child must never return into the server
         exit!(1)
       end
       _, status = Process.wait2(pid)
       raise "writer process failed" unless status.success?
-    end
-
-    def write_snapshot(graph = @graph)
-      FileUtils.mkdir_p(File.dirname(snapshot_path))
-      data = { mtime: @mtime.to_r, prefixes: @prefixes, statements: graph.statements.map(&:to_a) }
-      File.binwrite("#{snapshot_path}.tmp", Marshal.dump(data))
-      File.rename("#{snapshot_path}.tmp", snapshot_path)
     end
 
     def history_dir
@@ -241,30 +248,6 @@ module Ontolin
     def keep_history
       FileUtils.mkdir_p(history_dir)
       FileUtils.cp(@path, File.join(history_dir, "#{Time.now.utc.strftime('%Y%m%dT%H%M%S%6N')}.ttl"))
-    end
-
-    # After a restart the in-memory undo stack is empty: fall back to the saved file versions.
-    def restore_from_history
-      flush
-      history = Dir.glob(File.join(history_dir, "*.ttl")).sort
-      raise Error, "nothing to undo" if history.empty?
-      FileUtils.mv(history.last, @path)
-      @graph, prefixes = parse(File.read(@path))
-      @prefixes = STANDARD_PREFIXES.merge(prefixes)
-      @mtime = File.mtime(@path)
-      write_snapshot
-      infer_base
-    end
-
-    public
-
-    # Name of the newest saved earlier version (a timestamp), for undoing after a restart.
-    def last_history
-      Dir.glob(File.join(history_dir, "*.ttl")).max&.then { |f| File.basename(f) }
-    end
-
-    def local?(uri)
-      uri.to_s.start_with?(base)
     end
   end
 end

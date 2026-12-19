@@ -3,6 +3,7 @@ require "tmpdir"
 
 class OpsTest < Minitest::Test
   def setup
+    Ontolin.store.reset!
     @dir = Dir.mktmpdir
     FileUtils.cp(Rails.root.join("test/fixtures/files/sample.ttl"), File.join(@dir, "s.ttl"))
     @p = Ontolin::Project.open(@dir, "s")

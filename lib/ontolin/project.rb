@@ -16,7 +16,7 @@ module Ontolin
   #     ontologies/<last part of the ontology IRI>.ttl   new and added ontologies
   #     vendor/...                                       borrowed from elsewhere, read-only
   #     catalog-v001.xml                                 ontology IRI -> file, for Protégé and ROBOT
-  #     .ontolin/                                        snapshots and earlier versions
+  #     .ontolin/                                        earlier versions
   #
   # owl:imports is resolved inside the project only, by ontology IRI, wherever the file is.
   # A project is read as one graph; an edit is written to the file of the ontology the term belongs to.
@@ -100,7 +100,7 @@ module Ontolin
       end
       @broken = {}
       loaded = paths.filter_map do |f|
-        Ontology.open(f, state_dir, @root)
+        Ontology.open(f, state_dir, @root, @name)
       rescue Error => e
         @broken[f] = e.message
         nil
@@ -109,12 +109,17 @@ module Ontolin
       loaded = loaded.sort_by { |o| o.readonly? ? 1 : 0 }.uniq(&:name).sort_by(&:location).tap do |kept|
         (loaded - kept).each { |o| @broken[o.path] = "another file here is also named #{o.name}" }
       end
-      return if loaded.size == @ontologies.size && loaded.zip(@ontologies).all? { |a, b| a.equal?(b) }
-      @ontologies = loaded
-      @prefixes = nil
-      shared = prefixes
-      @ontologies.each { |o| o.shared_prefixes = shared }
-      write_catalog
+      unless loaded.size == @ontologies.size && loaded.zip(@ontologies).all? { |a, b| a.equal?(b) }
+        @ontologies = loaded
+        forget_graphs
+      end
+      # Whenever something changed: the prefixes the files are written with, and the catalog.
+      memo(:housekeeping) do
+        shared = prefixes
+        @ontologies.each { |o| o.shared_prefixes = shared }
+        write_catalog
+        true
+      end
     end
 
     # Files that could not be read: { path => message }.
@@ -134,36 +139,34 @@ module Ontolin
 
     def flush = @ontologies.each(&:flush)
 
-    # Caches a value for the current graphs (a graph object is replaced on every edit).
+    def store = Ontolin.store
+
+    # Caches a value for the current state of the ontologies (an edit or a reload makes a new state).
     def memo(key)
-      stamp = @ontologies.map(&:graph)
-      fresh = @memo && @memo[:stamp].size == stamp.size && @memo[:stamp].zip(stamp).all? { |a, b| a.equal?(b) }
-      @memo = { stamp: stamp } unless fresh
+      stamp = @ontologies.map { |o| [o.object_id, o.version] }
+      @memo = { stamp: stamp } unless @memo && @memo[:stamp] == stamp
       @memo.fetch(key) { @memo[key] = yield }
     end
 
-    # What a reader sees: the statements of every ontology of the project.
+    # What a reader sees: the statements of every ontology of the project, read as one graph.
     def graph
-      return main.graph if @ontologies.size == 1
-      memo(:graph) do
-        @ontologies.each_with_object(RDF::Repository.new) { |o, all| all.insert(*o.graph.statements) }
-      end
+      memo(:graph) { Store::Graph.new(store, @ontologies.map(&:iri)) }
     end
     alias view_graph graph
 
-    # Mutable copy of that graph, for planning edits. O(1): RDF::Repository shares structure and copies on write.
-    def fork_graph
-      RDF::Repository.new(data: graph.send(:data))
-    end
+    # That graph with room for planned changes on top; nothing is written through it.
+    def fork_graph = Store::Overlay.new(graph)
 
     # Prefixes for reading and writing terms: the main ontology's own, then those of the others.
     # Another ontology's default namespace goes by its file name (eo:EnterpriseObject).
     def prefixes
-      @prefixes ||= ([main] + (@ontologies - [main])).each_with_object({}) do |o, all|
-        o.prefixes.each do |prefix, ns|
-          prefix = o.name.to_sym if prefix == :"" && !o.equal?(main)
-          ok = prefix == :"" || prefix.to_s.match?(/\A[A-Za-z][\w-]*\z/)
-          all[prefix] = ns if ok && !all.key?(prefix) && (!all.value?(ns) || o.equal?(main))
+      memo(:prefixes) do
+        ([main] + (@ontologies - [main])).each_with_object({}) do |o, all|
+          o.prefixes.each do |prefix, ns|
+            prefix = o.name.to_sym if prefix == :"" && !o.equal?(main)
+            ok = prefix == :"" || prefix.to_s.match?(/\A[A-Za-z][\w-]*\z/)
+            all[prefix] = ns if ok && !all.key?(prefix) && (!all.value?(ns) || o.equal?(main))
+          end
         end
       end
     end
@@ -177,10 +180,11 @@ module Ontolin
 
     # The ontology a term belongs to: the one whose namespace it is in, else the one that describes it.
     def owner_of(term)
-      memo(:owners) { {} }.fetch(term) do |t|
+      owners = memo(:owners) { {} }
+      owners.fetch(term) do |t|
         by_namespace = @ontologies.select { |o| o.local?(t) }.max_by { |o| o.base.length } if t.uri?
         described = ([main] + @ontologies).find { |o| o.graph.has_subject?(t) } unless by_namespace
-        memo(:owners)[t] = by_namespace || described
+        owners[t] = by_namespace || described
       end
     end
 
@@ -225,33 +229,50 @@ module Ontolin
       nil
     end
 
-    # Writes planned changes ([[add, remove], ...], in order) to the files they belong to:
+    # Writes planned changes ([[add, remove], ...], in order) to the ontologies they belong to:
     # a removed statement leaves every ontology that has it, an added one goes to its subject's ontology.
     def commit(changes)
-      graphs = {}
-      work = ->(o) { graphs[o] ||= o.fork_graph }
+      deltas = Hash.new { |h, o| h[o] = { add: [], remove: [] } }
+      has = lambda do |o, st|
+        d = deltas.fetch(o, nil)
+        next true if d && d[:add].include?(st)
+        next false if d && d[:remove].include?(st)
+        o.graph.has_statement?(st)
+      end
+      describes = ->(o, s) { deltas.fetch(o, nil)&.dig(:add)&.any? { |st| st.subject == s } || o.graph.has_subject?(s) }
       changes.each do |add, remove|
         remove.each do |st|
-          editable.each { |o| work.call(o).delete(st) if (graphs[o] || o.graph).has_statement?(st) }
+          editable.each do |o|
+            next unless has.call(o, st)
+            deltas[o][:add].delete(st) || deltas[o][:remove] << st
+          end
         end
         add.each do |st|
           home = owner_of(st.subject)
-          home = editable.find { |o| (graphs[o] || o.graph).has_subject?(st.subject) } || main if home.nil? || home.readonly?
-          work.call(home).insert(st)
+          home = editable.find { |o| describes.call(o, st.subject) } || main if home.nil? || home.readonly?
+          next if has.call(home, st)
+          deltas[home][:remove].delete(st) || deltas[home][:add] << st
         end
       end
-      return if graphs.empty?
-      graphs.each { |o, g| o.replace_graph(g) }
-      @journal << graphs.keys.map(&:name)
-      @journal.shift while @journal.size > Ontology::UNDO_DEPTH
+      deltas.reject! { |_, d| d[:add].empty? && d[:remove].empty? }
+      return if deltas.empty?
+      deltas.each { |o, d| o.change(d[:add], d[:remove]) }
+      record(deltas.map { |o, d| [:change, o.name, d[:add], d[:remove]] })
     end
 
-    # Takes back the last edit, in every file it touched. After a restart: the newest saved version.
+    # Takes back the last edit, in every ontology it touched. After a restart: the newest saved file.
     def undo
-      names = @journal.pop
-      targets = names ? names.filter_map { |n| ontology(n) } : [editable.select(&:last_history).max_by(&:last_history)].compact
-      raise Error, "nothing to undo" if targets.empty?
-      targets.each(&:undo)
+      steps = @journal.pop
+      if steps
+        steps.each do |kind, name, add, remove|
+          o = ontology(name) or next
+          kind == :file ? o.restore_history : o.change(remove, add, history: false)
+        end
+      else
+        latest = editable.select(&:last_history).max_by(&:last_history)
+        raise Error, "nothing to undo" unless latest
+        latest.restore_history
+      end
     end
 
     # Adds a Turtle file to the project, or replaces the ontology of that name. The file is named after
@@ -262,16 +283,18 @@ module Ontolin
       FileUtils.mkdir_p(state_dir)
       File.write(probe, text)
       begin
-        parsed = Ontology.new(probe, File.join(state_dir, "probe"))
+        parsed = Ontology.new(probe, state_dir, @root, @name) # also checks that the text is valid Turtle
+        named_after = Project.file_name(parsed.ontology_iri)
       ensure
-        FileUtils.rm_rf([probe, File.join(state_dir, "probe")])
+        FileUtils.rm_rf(probe)
+        store.drop(Ontology.graph_iri(@name, probe.delete_prefix("#{@root}/")))
       end
-      name = name.to_s.strip.empty? ? Project.file_name(parsed.ontology_iri) : name.to_s.strip
+      name = name.to_s.strip.empty? ? named_after : name.to_s.strip
       name = @name unless name.match?(NAME_PATTERN)
       existing = ontology(name)
       if existing && existing.readonly? == (folder == "vendor")
         existing.import_turtle(text) # replaced where it is
-        @journal << [existing.name] unless existing.readonly?
+        record([[:file, existing.name]]) unless existing.readonly?
       else
         raise Error, "#{name} is already in #{existing.location}" if existing
         stub = main if folder == "ontologies" && editable.size == 1 && main.empty? # the empty file a new project starts with
@@ -317,6 +340,17 @@ module Ontolin
     end
 
     private
+
+    def record(steps)
+      @journal << steps
+      @journal.shift while @journal.size > Ontology::UNDO_DEPTH
+    end
+
+    # Graphs of files that are no longer here leave the store.
+    def forget_graphs
+      mine = "#{Store::GRAPHS}#{@name}/"
+      (store.graphs(mine) - @ontologies.map { |o| o.iri.to_s }).each { |g| store.drop(g) }
+    end
 
     def compact_term(t) = t.uri? ? compact(t) : t.to_s
 

@@ -415,30 +415,21 @@ module Ontolin
     end
 
     def search(q)
-      q = q.to_s.downcase
-      hits = []
-      @g.each_statement do |st|
-        s = st.subject
-        next unless s.uri? && !hits.include?(s) && in_scope?(s)
-        hits << s if (st.object.literal? && st.object.to_s.downcase.include?(q)) || @p.compact(s).downcase.include?(q)
-        break if hits.size >= 50
-      end
+      hits = @g.search(q.to_s).select { |s| in_scope?(s) }.first(50)
       hits.map { |s| node(s).merge(kinds: kinds(s)) }
     end
 
-    # Compact one-line-per-entity summary sent to the LLM as context.
     def listing
-      lines = []
-      @g.subjects.select(&:uri?).sort_by(&:to_s).each do |s|
+      by_subject = @g.statements.select { |st| st.subject.uri? }.group_by(&:subject)
+      by_subject.keys.sort_by(&:to_s).map do |s|
         parts = [@p.compact(s), "(#{kinds(s).join(',').then { |k| k.empty? ? 'other' : k }})"]
-        @g.query({ subject: s }).each do |st|
+        by_subject[s].each do |st|
           next if st.predicate == RDF.type && KIND_TYPES.values.flatten.include?(st.object)
           obj = st.object.literal? ? st.object.inspect_literal : @p.compact(st.object)
           parts << "#{@p.compact(st.predicate)} #{obj}"
         end
-        lines << parts.join(" | ")
-      end
-      lines.join("\n")
+        parts.join(" | ")
+      end.join("\n")
     end
   end
 end
