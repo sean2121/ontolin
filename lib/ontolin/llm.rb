@@ -135,23 +135,40 @@ module Ontolin
       raise Error, "LLM did not return valid JSON"
     end
 
+    # OpenAI itself is called through the Responses API (newer models such as gpt-5.5 may be offered only there);
+    # other OpenAI-compatible servers (OPENAI_BASE_URL) through chat completions, which they all have.
     def call_openai(message, model)
       base = ENV.fetch("OPENAI_BASE_URL", "https://api.openai.com/v1").chomp("/")
-      uri = URI("#{base}/chat/completions")
-      body = {
-        model: model,
-        messages: [{ role: "system", content: SYSTEM }, { role: "user", content: message }],
-        response_format: { type: "json_schema", json_schema: { name: "ontology_edits", strict: true, schema: SCHEMA } }
-      }
+      return openai_responses(base, message, model) if URI(base).host == "api.openai.com"
+      data = post_openai("#{base}/chat/completions",
+                         model: model,
+                         messages: [{ role: "system", content: SYSTEM }, { role: "user", content: message }],
+                         response_format: { type: "json_schema", json_schema: { name: "ontology_edits", strict: true, schema: SCHEMA } })
+      choice = data.dig("choices", 0, "message") || {}
+      raise Error, "model refused: #{choice['refusal']}" if choice["refusal"]
+      choice["content"].to_s
+    end
+
+    def openai_responses(base, message, model)
+      data = post_openai("#{base}/responses",
+                         model: model, instructions: SYSTEM, input: message,
+                         text: { format: { type: "json_schema", name: "ontology_edits", strict: true, schema: SCHEMA } })
+      raise Error, "response was cut off (#{data.dig('incomplete_details', 'reason')})" if data["status"] == "incomplete"
+      parts = Array(data["output"]).select { |o| o["type"] == "message" }.flat_map { |o| Array(o["content"]) }
+      refusal = parts.find { |c| c["type"] == "refusal" }
+      raise Error, "model refused: #{refusal['refusal']}" if refusal
+      parts.select { |c| c["type"] == "output_text" }.map { |c| c["text"] }.join
+    end
+
+    def post_openai(url, **body)
+      uri = URI(url)
       req = Net::HTTP::Post.new(uri, "Content-Type" => "application/json")
       req["Authorization"] = "Bearer #{ENV['OPENAI_API_KEY']}" if ENV["OPENAI_API_KEY"]
       req.body = body.to_json
       res = Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == "https", read_timeout: 300) { |h| h.request(req) }
       data = JSON.parse(res.body) rescue {}
       raise Error, "OpenAI error #{res.code}: #{data.dig('error', 'message') || res.body[0, 300]}" unless res.is_a?(Net::HTTPSuccess)
-      choice = data.dig("choices", 0, "message") || {}
-      raise Error, "model refused: #{choice['refusal']}" if choice["refusal"]
-      choice["content"].to_s
+      data
     end
 
     def call_anthropic(message, model)
