@@ -15,6 +15,12 @@
             "aria-label": "Project", data: { action: "change->form#submit" } %>
     <% end %>
   <% end %>
+  <% if current_project? && current_project.ontologies.size > 1 %>
+    <%= form_with url: work_in_project_path(current_project), method: :patch, data: { controller: "form" } do %>
+      <%= select_tag :ontology, options_for_select([["All ontologies", ""]] + current_project.ontologies.map { |o| [o.location, o.name] }, scope&.name),
+            id: "scope", class: "project", "aria-label": "Ontology", data: { action: "change->form#submit" } %>
+    <% end %>
+  <% end %>
   <button class="bar-btn" popovertarget="dlg-project">New project</button>
   <span class="spacer"></span>
   <% if current_project? %>

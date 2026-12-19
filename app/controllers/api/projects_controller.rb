@@ -76,6 +76,8 @@ module Api
     def llm_model = (params[:model] || body["model"]).to_s[Ontolin::LLM::MODEL_ID]
 
     # ?label_props=skos:altLabel,rdfs:label
+    def scope = (current_project.ontology(params[:scope].to_s) if params[:scope].present?)
+
     def label_props = params[:label_props].to_s.split(",").filter_map { |id| current_project.resolve(id) }.presence
 
     def require_api_content_type

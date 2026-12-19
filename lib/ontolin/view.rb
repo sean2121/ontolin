@@ -33,9 +33,11 @@ module Ontolin
     # render: "name" shows prefixed names (archi:LibraryViewpoint), as in Protégé;
     #         "label" shows the value of an annotation property in the preferred language.
     # label_props: the annotation properties to take that value from, tried from first to last.
-    def initialize(project, lang: nil, render: "name", label_props: nil)
+    # scope: one ontology of the project; trees and search then list its terms only.
+    def initialize(project, lang: nil, render: "name", label_props: nil, scope: nil)
       @p = project
       @g = project.graph # every ontology of the project
+      @scope = scope
       @lang = lang
       @render = render == "label" ? "label" : "name"
       @label_props = label_props.presence || LABEL_PROPS
@@ -99,6 +101,8 @@ module Ontolin
     # In the namespace of one of the project's ontologies.
     def member?(uri) = @p.local?(uri)
 
+    def in_scope?(uri) = @scope.nil? || @p.owner_of(uri).equal?(@scope)
+
     def display(uri)
       id = @p.compact(uri)
       return (@render == "name" ? local_name(uri) : label(uri)) if id.start_with?("<") # no declared prefix (ADMetaModel)
@@ -160,7 +164,7 @@ module Ontolin
         # Classes with a stated parent, and parents that are only referenced (not declared).
         set.concat(class_parents.keys.select(&:uri?))
         set.concat(class_parents.values.flatten)
-        local = set.select { |u| member?(u) }
+        local = set.select { |u| member?(u) && in_scope?(u) }
         set = local | external_ancestors(local)
       end
       if kind == "object_property"
@@ -168,6 +172,7 @@ module Ontolin
         typed = Set.new(%w[datatype_property annotation_property].flat_map { |k| KIND_TYPES[k] }.flat_map { |t| @g.query({ predicate: RDF.type, object: t }).map(&:subject) })
         set.concat(@g.query({ predicate: RDF.type, object: RDF.Property }).map(&:subject).reject { |u| typed.include?(u) })
       end
+      set = set.select { |u| in_scope?(u) } if @scope && kind != "class"
       set.concat(BUILTIN_ANNOTATIONS) if kind == "annotation_property"
       if kind == "concept"
         [SKOS.broader, SKOS.narrower].each do |pr|
@@ -414,7 +419,7 @@ module Ontolin
       hits = []
       @g.each_statement do |st|
         s = st.subject
-        next unless s.uri? && !hits.include?(s)
+        next unless s.uri? && !hits.include?(s) && in_scope?(s)
         hits << s if (st.object.literal? && st.object.to_s.downcase.include?(q)) || @p.compact(s).downcase.include?(q)
         break if hits.size >= 50
       end

@@ -165,6 +165,18 @@ class PagesTest < ActionDispatch::IntegrationTest
     assert_select "#dlg-child" # a subclass of a borrowed class is this project's own
     post project_review_path("zoo"), params: { op: { action: "set_label", subject: "base:Animal", text: "Beast", lang: "en" } }, as: :turbo_stream
     assert_select ".warn", /vendor\/base.ttl, which is read-only/
+
+    # Working in one file: only its terms are listed.
+    patch work_in_project_path("zoo"), params: { ontology: "base" }
+    follow_redirect!
+    assert_select "#scope option[selected]", "vendor/base.ttl"
+    assert_select ".stat-n", "1"
+    get project_tree_path("zoo", "classes")
+    assert_select "a.name", "base:Animal"
+    assert_select "a.name", text: "Keeper", count: 0
+    patch work_in_project_path("zoo"), params: { ontology: "" }
+    get project_tree_path("zoo", "classes")
+    assert_select "a.name", "Keeper"
     get project_entity_path("zoo", ":Keeper")
     assert_select "#dlg-rename"
   end

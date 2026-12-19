@@ -277,6 +277,19 @@ class OpsTest < Minitest::Test
     refute_includes file.call("zoo"), "Dog"
   end
 
+  def test_working_in_one_ontology
+    zoo = zoo_project
+    staff = zoo.ontology("staff")
+    view = Ontolin::View.new(zoo, scope: staff)
+    assert_equal ["staff:Role"], view.tree("class").first[:children].map { |n| n[:id] }
+    assert_empty view.search("keeper")
+    changes = Ontolin::Ops.apply(zoo.scoped(staff), [op("add_class", subject: "Nurse", target: "Role")])
+    assert_equal ["staff:Nurse rdf:type owl:Class .", "staff:Nurse rdfs:subClassOf staff:Role ."], Ontolin::Ops.to_json_changes(zoo, changes)[0][:add]
+    zoo.flush
+    assert_includes File.read(File.join(@dir, "zoo", "ontologies", "staff.ttl")), "Nurse"
+    assert_same zoo, zoo.scoped(zoo.ontology("base")) # nothing new goes to a borrowed ontology
+  end
+
   def test_a_vendor_ontology_is_not_edited
     zoo = zoo_project
     before = File.read(File.join(@dir, "zoo", "vendor", "base.ttl"))

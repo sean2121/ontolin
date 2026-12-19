@@ -9,7 +9,7 @@
               ["Top-level object properties", top.call("object_properties"), "property"]]
   %>
   <article class="overview">
-    <p class="crumbs">Project</p>
+    <p class="crumbs">Project<% if scope %> / <%= scope.location %><% end %></p>
     <h1><%= current_project.name %></h1>
     <p class="iri"><%= current_project.base %></p>
     <div class="stats">
@@ -26,7 +26,7 @@
           <li>
             <span class="chip<%= " ghost" if o.readonly? %>"><%= o.location %></span>
             <code><%= o.ontology_iri %></code>
-            <% if o.equal?(main) %><span class="muted">main: new terms go here</span><% end %>
+            <% if o.equal?(scope || main) %><span class="muted"><%= scope ? "in scope: only its terms are listed, " : "main: " %>new terms go here</span><% end %>
             <% if o.readonly? %><span class="muted">read-only</span><% end %>
             <%= link_to "Export", export_project_path(current_project, ontology: o.name, format: :ttl), class: "link", data: { turbo: false } %>
           </li>

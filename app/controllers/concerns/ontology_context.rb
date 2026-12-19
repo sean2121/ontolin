@@ -32,12 +32,18 @@ module OntologyContext
   # The language model the reader chose for plain-language edits; nil means the configured default.
   def llm_model = nil
 
+  # The one ontology of the project being worked in; nil means all of them.
+  def scope = nil
+
+  # Where edits are planned: new terms without a prefix go to the ontology in scope.
+  def edit_project = current_project.scoped(scope)
+
   def ontology_view
-    Ontolin::View.new(current_project, lang: ui_lang, render: render_mode, label_props: label_props)
+    Ontolin::View.new(current_project, lang: ui_lang, render: render_mode, label_props: label_props, scope: scope)
   end
 
   def outline
-    current_project.memo([:outline, ui_lang, render_mode, label_props]) { Outline.new(ontology_view) }
+    current_project.memo([:outline, ui_lang, render_mode, label_props, scope&.name]) { Outline.new(ontology_view) }
   end
 
   # The terms of this project among the ids an answer names.
@@ -51,12 +57,12 @@ module OntologyContext
   end
 
   def changes_for(ops)
-    changes, = Ontolin::Ops.plan(current_project, ops)
+    changes, = Ontolin::Ops.plan(edit_project, ops)
     Ontolin::Ops.to_json_changes(current_project, changes)
   end
 
   def apply_ops(ops)
-    changes = WRITE_LOCK.synchronize { Ontolin::Ops.apply(current_project, ops) }
+    changes = WRITE_LOCK.synchronize { Ontolin::Ops.apply(edit_project, ops) }
     Ontolin::Ops.to_json_changes(current_project, changes)
   end
 end

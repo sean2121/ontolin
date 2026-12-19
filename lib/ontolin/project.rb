@@ -1,4 +1,5 @@
 require "cgi"
+require "delegate"
 
 module Ontolin
   # One project = one folder in the data directory, holding the ontologies that are worked on together:
@@ -172,6 +173,24 @@ module Ontolin
     def local?(uri) = @ontologies.any? { |o| o.local?(uri) }
 
     def defined?(uri) = graph.has_subject?(uri)
+
+    # The project while working in one of its ontologies: new terms written without a prefix go there.
+    def scoped(ontology) = ontology && !ontology.readonly? ? Scoped.new(self, ontology) : self
+
+    class Scoped < SimpleDelegator
+      def initialize(project, ontology)
+        super(project)
+        @ontology = ontology
+      end
+
+      def main = @ontology
+
+      def resolve(token)
+        t = token.to_s.strip
+        bare = !t.empty? && !t.start_with?("<") && !t.include?(":")
+        bare ? RDF::URI(@ontology.base + t.gsub(/\s+/, "_")) : __getobj__.resolve(token)
+      end
+    end
 
     # --- edits ---
 

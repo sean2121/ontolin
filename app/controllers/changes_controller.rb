@@ -29,7 +29,7 @@ class ChangesController < ApplicationController
     created = changes.find { |c| c[:add].any? && OPENS_AFTER_APPLY.include?(c[:op]["action"]) }
     if created
       id = created[:op]["action"] == "rename" ? created[:op]["target"] : created[:op]["subject"]
-      helpers.e_path(id.include?(":") ? id : ":#{id}")
+      helpers.e_path(current_project.compact(edit_project.resolve(id)))
     elsif current.nil? || changes.any? { |c| c[:op]["action"] == "delete_entity" && c[:op]["subject"] == current }
       project_path(current_project)
     else

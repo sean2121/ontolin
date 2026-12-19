@@ -34,6 +34,17 @@ class ProjectsController < ApplicationController
     redirect_back fallback_location: project_path(current_project), status: :see_other
   end
 
+  # Work in one ontology of the project (its terms only; new terms go there), or in all of them.
+  def work_in
+    name = params[:ontology].to_s
+    if current_project.ontology(name)
+      cookies[:scope] = { value: "#{current_project.name}/#{name}", expires: 1.year }
+    else
+      cookies.delete(:scope)
+    end
+    redirect_to project_path(current_project), status: :see_other
+  end
+
   def import
     file = params[:file]
     raise Ontolin::Error, "choose a Turtle file to import" unless file.respond_to?(:read)

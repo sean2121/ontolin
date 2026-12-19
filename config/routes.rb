@@ -9,6 +9,7 @@ Rails.application.routes.draw do
       post :import
       get :export
       patch :display # show terms by name or by label
+      patch :work_in # work in one ontology of the project, or in all
     end
     resources :entities, only: :show, format: false, constraints: { id: %r{[^/]+} } do
       get :lookup, on: :collection, action: :show # ?term=<http://...> for terms that have no prefixed name
