@@ -110,6 +110,7 @@ module Ontolin
       META = "urn:ontolin:meta".freeze
       STAMP = "urn:ontolin:stamp".freeze
       BATCH = 2000 # statements per update request
+      LOG_WIDTH = 600
 
       def initialize(url)
         @base = URI(url.chomp("/"))
@@ -198,8 +199,10 @@ module Ontolin
 
       # A read-only SPARQL query, for what the pattern interface does not cover.
       def select(sparql)
-        res = check(http(:post, "/query", URI.encode_www_form(query: sparql),
-                         "Content-Type" => "application/x-www-form-urlencoded", "Accept" => "application/sparql-results+json"))
+        res = logged(sparql) do
+          check(http(:post, "/query", URI.encode_www_form(query: sparql),
+                     "Content-Type" => "application/x-www-form-urlencoded", "Accept" => "application/sparql-results+json"))
+        end
         JSON.parse(res.body)
       end
 
@@ -208,7 +211,21 @@ module Ontolin
       def rows(sparql) = select(sparql).dig("results", "bindings")
 
       def update_raw(sparql)
-        check(http(:post, "/update", sparql, "Content-Type" => "application/sparql-update"))
+        logged(sparql) { check(http(:post, "/update", sparql, "Content-Type" => "application/sparql-update")) }
+      end
+
+      # SPARQL_LOG=1 prints every query and update with the time it took (a long update is cut short).
+      def logged(sparql)
+        return yield unless ENV["SPARQL_LOG"] == "1"
+        started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        begin
+          yield
+        ensure
+          ms = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started) * 1000).round(1)
+          text = sparql.length > LOG_WIDTH ? "#{sparql[0, LOG_WIDTH]}… (#{sparql.length} chars)" : sparql
+          $stdout.puts("[sparql] #{ms}ms #{text}")
+          $stdout.flush
+        end
       end
 
       def from(iris) = iris.map { |g| "FROM #{ref(g)}" }.join(" ")

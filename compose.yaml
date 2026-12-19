@@ -10,6 +10,7 @@ services:
       - oxigraph
     environment:
       - OXIGRAPH_URL=http://oxigraph:7878
+      - SPARQL_LOG # 1: print every SPARQL query and update, with its time
       - LLM_PROVIDER
       - OPENAI_API_KEY
       - OPENAI_BASE_URL
