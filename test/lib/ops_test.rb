@@ -277,6 +277,14 @@ class OpsTest < Minitest::Test
     refute_includes file.call("zoo"), "Dog"
   end
 
+  def test_only_well_formed_history_reaches_the_model
+    turns = Ontolin::LLM.earlier([{ "user" => "a", "assistant" => "b" }, { "user" => "", "assistant" => "x" }, "junk", { "user" => "c" },
+                                  { "user" => "d" * 9000, "assistant" => "e" }])
+    assert_equal %w[user assistant user assistant], turns.map { |t| t[:role] }
+    assert_equal ["a", "b", "d" * 4000, "e"], turns.map { |t| t[:content] }
+    assert_empty Ontolin::LLM.earlier(nil)
+  end
+
   def test_working_in_one_ontology
     zoo = zoo_project
     staff = zoo.ontology("staff")

@@ -55,6 +55,9 @@ module Ontolin
         Prefer the most general entity that answers the question, and say so when the ontology does not answer it.
       - "terms": the ids of the existing entities an answer or a question back is about, most relevant first, at most 12.
         Empty when you return ops.
+      - Earlier turns of the conversation may come before the request: your replies appear there as the JSON you returned.
+        Use them to understand references such as "that one", "the second" or "undo that". Proposed ops may not have been
+        applied; the current ontology in the last message is what exists now.
       - If a change request is ambiguous or cannot be expressed with these actions, return no ops and ask a short question in "summary".
     PROMPT
 
@@ -113,6 +116,15 @@ module Ontolin
       JSON.parse(res.body)
     end
 
+    # Only well-formed exchanges, the latest few, each cut to a sane length.
+    def earlier(history)
+      Array(history).last(HISTORY_TURNS).flat_map do |h|
+        user, assistant = h.is_a?(Hash) ? h.values_at("user", "assistant") : nil
+        next [] unless user.is_a?(String) && assistant.is_a?(String) && !user.strip.empty? && !assistant.strip.empty?
+        [{ role: "user", content: user[0, HISTORY_CHARS] }, { role: "assistant", content: assistant[0, HISTORY_CHARS] }]
+      end
+    end
+
     def user_message(listing, request)
       <<~MSG
         Current ontology (one entity per line; ":" is the project namespace):
@@ -123,10 +135,14 @@ module Ontolin
       MSG
     end
 
-    def propose(listing, request, model: nil)
+    HISTORY_TURNS = 8
+    HISTORY_CHARS = 4000
+
+    # history: earlier exchanges of the conversation, oldest first: [{ "user" => ..., "assistant" => ... }].
+    def propose(listing, request, model: nil, history: nil)
       model = self.model(model)
-      message = user_message(listing, request)
-      text = provider == "anthropic" ? call_anthropic(message, model) : call_openai(message, model)
+      turns = earlier(history) + [{ role: "user", content: user_message(listing, request) }]
+      text = provider == "anthropic" ? call_anthropic(turns, model) : call_openai(turns, model)
       result = JSON.parse(text)
       raise Error, "LLM returned an unexpected shape" unless result.is_a?(Hash) && result["ops"].is_a?(Array)
       result["terms"] = Array(result["terms"]).grep(String)
@@ -137,21 +153,21 @@ module Ontolin
 
     # OpenAI itself is called through the Responses API (newer models such as gpt-5.5 may be offered only there);
     # other OpenAI-compatible servers (OPENAI_BASE_URL) through chat completions, which they all have.
-    def call_openai(message, model)
+    def call_openai(turns, model)
       base = ENV.fetch("OPENAI_BASE_URL", "https://api.openai.com/v1").chomp("/")
-      return openai_responses(base, message, model) if URI(base).host == "api.openai.com"
+      return openai_responses(base, turns, model) if URI(base).host == "api.openai.com"
       data = post_openai("#{base}/chat/completions",
                          model: model,
-                         messages: [{ role: "system", content: SYSTEM }, { role: "user", content: message }],
+                         messages: [{ role: "system", content: SYSTEM }, *turns],
                          response_format: { type: "json_schema", json_schema: { name: "ontology_edits", strict: true, schema: SCHEMA } })
       choice = data.dig("choices", 0, "message") || {}
       raise Error, "model refused: #{choice['refusal']}" if choice["refusal"]
       choice["content"].to_s
     end
 
-    def openai_responses(base, message, model)
+    def openai_responses(base, turns, model)
       data = post_openai("#{base}/responses",
-                         model: model, instructions: SYSTEM, input: message,
+                         model: model, instructions: SYSTEM, input: turns,
                          text: { format: { type: "json_schema", name: "ontology_edits", strict: true, schema: SCHEMA } })
       raise Error, "response was cut off (#{data.dig('incomplete_details', 'reason')})" if data["status"] == "incomplete"
       parts = Array(data["output"]).select { |o| o["type"] == "message" }.flat_map { |o| Array(o["content"]) }
@@ -171,14 +187,14 @@ module Ontolin
       data
     end
 
-    def call_anthropic(message, model)
+    def call_anthropic(turns, model)
       require "anthropic"
       client = Anthropic::Client.new
       msg = client.messages.create(
         model: model,
         max_tokens: 16_000,
         system_: SYSTEM,
-        messages: [{ role: "user", content: message }],
+        messages: turns,
         output_config: { format: { type: "json_schema", schema: SCHEMA } }
       )
       raise Error, "model refused (#{msg.stop_details&.category})" if msg.stop_reason == :refusal

@@ -246,7 +246,9 @@ tr.inherited td:first-child .ref { color: color-mix(in srgb, var(--cobalt-ink) 7
 /* ---------- dock ---------- */
 /* ---------- assistant (right pane) ---------- */
 .chat { position: relative; width: var(--chat-width, clamp(340px, 30vw, 460px)); border-left: 1px solid color-mix(in srgb, var(--cobalt-ink) 30%, var(--line)); background: var(--zone); box-shadow: -6px 0 16px -12px color-mix(in srgb, var(--cobalt-ink) 60%, transparent); display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 14px 14px 14px; }
-.chat-title { font: 600 14px var(--display); margin: 0; }
+.chat-title { font: 600 14px var(--display); margin: 0; display: flex; justify-content: space-between; align-items: baseline; }
+.chat-clear { font: 400 12.5px var(--sans, inherit); color: var(--muted); }
+.chat:has(.chat-log:empty) .chat-clear { visibility: hidden; }
 /* Newest first in the markup, shown from the bottom up: the log stays scrolled to the latest reply. */
 .chat-log { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column-reverse; gap: 18px; padding-right: 2px; }
 .chat-log:empty { display: none; }

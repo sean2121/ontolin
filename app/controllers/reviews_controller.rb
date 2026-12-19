@@ -10,7 +10,7 @@ class ReviewsController < ApplicationController
       text = params[:text].to_s.strip
       raise Ontolin::Error, "describe the change first" if text.empty?
       begin
-        result = Ontolin::LLM.propose(ontology_view.listing, text, model: llm_model)
+        result = Ontolin::LLM.propose(ontology_view.listing, text, model: llm_model, history: history)
       rescue Ontolin::Error => e
         return reply(text: text, error: e.message)
       end
@@ -25,6 +25,13 @@ class ReviewsController < ApplicationController
   end
 
   private
+
+  # Earlier exchanges, as the browser kept them.
+  def history
+    JSON.parse(params[:history].presence || "[]")
+  rescue JSON::ParserError
+    []
+  end
 
   # Adds an exchange to the assistant's log. Without changes the reply is an answer, not a proposal.
   def reply(text: nil, changes: [], summary: nil, terms: [], error: nil)

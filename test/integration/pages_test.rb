@@ -210,13 +210,17 @@ class PagesTest < ActionDispatch::IntegrationTest
   test "a question is answered with links to the terms it is about" do
     reply = { "summary" => "It is :Customer, placed through :placedBy (not nope:X).", "ops" => [], "terms" => [":Customer", ":Missing", "nope:X", ":Customer"] }
     original = Ontolin::LLM.method(:propose)
-    Ontolin::LLM.define_singleton_method(:propose) { |*, **| reply }
+    heard = nil
+    Ontolin::LLM.define_singleton_method(:propose) { |*, **options| heard = options[:history]; reply }
     begin
-      post project_review_path("sample"), params: { text: "Which class is the customer?" }, as: :turbo_stream
+      post project_review_path("sample"), params: { text: "Which class is the customer?", history: [{ user: "hi", assistant: "{}" }].to_json }, as: :turbo_stream
     ensure
       Ontolin::LLM.define_singleton_method(:propose, original)
     end
     assert_select "turbo-stream[action=prepend][target=chat-log-sample] .msg-user", "Which class is the customer?"
+    assert_equal [{ "user" => "hi", "assistant" => "{}" }], heard # what was said before goes to the model
+    assert_select ".msg[data-user=?]", "Which class is the customer?"
+    assert_equal reply["summary"], JSON.parse(css_select(".msg").first["data-assistant"])["summary"]
     assert_select ".review-head p a[href=?]", project_entity_path("sample", ":Customer"), text: "Customer"
     assert_select ".review-head p a[href=?]", project_entity_path("sample", ":placedBy")
     assert_select ".review-head p", /not nope:X/

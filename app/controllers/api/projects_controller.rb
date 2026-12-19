@@ -42,7 +42,7 @@ module Api
     def ask
       text = body["text"].to_s.strip
       return render(json: { error: "text is required" }, status: :bad_request) if text.empty?
-      result = Ontolin::LLM.propose(ontology_view.listing, text, model: llm_model)
+      result = Ontolin::LLM.propose(ontology_view.listing, text, model: llm_model, history: body["history"])
       render json: { summary: result["summary"], terms: known_terms(result["terms"]), changes: changes_for(result["ops"]) }
     end
 

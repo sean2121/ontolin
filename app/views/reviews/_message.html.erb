@@ -1,5 +1,7 @@
 <%# One exchange in the assistant's log: what was asked (when typed), then the reply. %>
-<div class="msg" id="<%= id %>">
+<%# data-user / data-assistant: the exchange as later messages recall it. %>
+<% said = { summary: summary, ops: changes.map { |c| c[:op].compact } }.to_json if text.present? && !error %>
+<%= tag.div class: "msg", id: id, data: { user: (text if said), assistant: said } do %>
   <% if text.present? %><p class="msg-user"><%= text %></p><% end %>
   <% if error %>
     <p class="msg-error" role="alert"><%= error %></p>
@@ -8,4 +10,4 @@
   <% else %>
     <%= render "reviews/review", changes: changes, summary: summary, reply: id %>
   <% end %>
-</div>
+<% end %>
