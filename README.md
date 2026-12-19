@@ -7,14 +7,16 @@ docker compose up -d --build
 open http://localhost:4567
 ```
 
-Each project is a folder in `data/`:
+Each project is a folder in `data/`. Every Turtle file in it is one ontology, read and written where it is, so a cloned repository opens as it is:
 
 ```
-data/arch/
-  ontologies/archimate.ttl   edited here; one file is one ontology, named after its IRI
-  vendor/eo.ttl              borrowed, read-only
-  catalog-v001.xml           written by Ontolin, so Protégé and ROBOT open the same folder
+data/archimeo/
+  ArchiMEO.ttl
+  BPMN/BPMN.ttl
+  EO/EO.ttl
 ```
+
+What Ontolin adds goes to `ontologies/<last part of the ontology IRI>.ttl`; anything under `vendor/` is read-only; `catalog-v001.xml` maps each ontology IRI to its file, so Protégé and ROBOT open the same folder.
 
 A project is read as one graph, `owl:imports` is resolved inside it, and an edit is written to the file of the ontology the term belongs to.
 

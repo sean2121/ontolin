@@ -2,15 +2,23 @@ require "cgi"
 require "delegate"
 
 module Ontolin
-  # One project = one folder in the data directory, holding the ontologies that are worked on together:
+  # One project = one folder in the data directory, holding the ontologies that are worked on together.
+  # Every Turtle file in it, at any depth, is one ontology; a cloned repository is a project as it is,
+  # and its files are read and written where they are:
   #
-  #   arch/
-  #     ontologies/archimate.ttl   edited here
-  #     vendor/eo.ttl              borrowed from elsewhere, read-only
-  #     catalog-v001.xml           written by Ontolin: ontology IRI -> file, for Protégé and ROBOT
-  #     .ontolin/                  snapshots and earlier versions
+  #   archimeo/
+  #     ArchiMEO.ttl
+  #     BPMN/BPMN.ttl
+  #     EO/EO.ttl
   #
-  # One file is one ontology. owl:imports is resolved inside the project only, by ontology IRI.
+  # What Ontolin adds follows one layout:
+  #
+  #     ontologies/<last part of the ontology IRI>.ttl   new and added ontologies
+  #     vendor/...                                       borrowed from elsewhere, read-only
+  #     catalog-v001.xml                                 ontology IRI -> file, for Protégé and ROBOT
+  #     .ontolin/                                        snapshots and earlier versions
+  #
+  # owl:imports is resolved inside the project only, by ontology IRI, wherever the file is.
   # A project is read as one graph; an edit is written to the file of the ontology the term belongs to.
   # New terms without a prefix go to the main ontology: the one named like the project, else the first.
   class Project
@@ -24,14 +32,14 @@ module Ontolin
     class << self
       def list(dir)
         migrate(dir)
-        Dir.children(dir).select { |n| n.match?(NAME_PATTERN) && File.directory?(File.join(dir, n, "ontologies")) }.sort
+        Dir.children(dir).select { |n| n.match?(NAME_PATTERN) && files(File.join(dir, n)).any? }.sort
       end
 
       def open(dir, name)
         raise Error, "invalid project name" unless name.to_s.match?(NAME_PATTERN)
         migrate(dir)
         root = File.join(dir, name)
-        raise Error, "project not found" unless File.directory?(File.join(root, "ontologies"))
+        raise Error, "project not found" unless File.directory?(root)
         @cache_lock.synchronize { @cache[root] ||= new(dir, name) }.tap(&:refresh)
       end
 
@@ -43,6 +51,9 @@ module Ontolin
         File.write(File.join(root, "ontologies", "#{name}.ttl"), "@prefix : <#{base || "http://example.org/#{name}#"}> .\n")
         open(dir, name)
       end
+
+      # The Turtle files of a project folder, at any depth (dot folders such as .ontolin and .git are skipped).
+      def files(root) = Dir.glob(File.join(root, "**", "*.ttl")).sort
 
       # Data directories from before projects were folders: each Turtle file becomes a project of its own.
       def migrate(dir)
@@ -80,19 +91,23 @@ module Ontolin
 
     # Looks at the files again; done once per request, since files may be added or changed outside.
     def refresh
-      paths = FOLDERS.flat_map { |f| Dir.glob(File.join(@root, f, "*.ttl")).sort }
-      paths = paths.uniq { |f| File.basename(f) } # a name is used once; ontologies/ wins over vendor/
-      if paths.none? { |f| File.dirname(f).end_with?("ontologies") }
+      paths = Project.files(@root)
+      if paths.none? { |f| !"/#{f.delete_prefix(@root)}".include?("/vendor/") }
         stub = File.join(@root, "ontologies", "#{@name}.ttl")
         FileUtils.mkdir_p(File.dirname(stub))
         File.write(stub, "@prefix : <http://example.org/#{@name}#> .\n")
-        paths.unshift(stub)
+        paths = Project.files(@root)
       end
+      @broken = {}
       loaded = paths.filter_map do |f|
-        Ontology.open(f, state_dir)
+        Ontology.open(f, state_dir, @root)
       rescue Error => e
-        (@broken ||= {})[f] = e.message
+        @broken[f] = e.message
         nil
+      end
+      # A name is used once in a project (it is the prefix of the ontology's terms).
+      loaded = loaded.sort_by { |o| o.readonly? ? 1 : 0 }.uniq(&:name).sort_by(&:location).tap do |kept|
+        (loaded - kept).each { |o| @broken[o.path] = "another file here is also named #{o.name}" }
       end
       return if loaded.size == @ontologies.size && loaded.zip(@ontologies).all? { |a, b| a.equal?(b) }
       @ontologies = loaded
@@ -103,14 +118,14 @@ module Ontolin
     end
 
     # Files that could not be read: { path => message }.
-    def broken = (@broken || {}).select { |f, _| File.exist?(f) && @ontologies.none? { |o| o.path == f } }
+    def broken = (@broken || {}).transform_keys { |f| f.delete_prefix("#{@root}/") }
 
     def ontology(name) = @ontologies.find { |o| o.name == name }
 
     def editable = @ontologies.reject(&:readonly?)
 
     def main
-      editable.find { |o| o.name == @name } || editable.first
+      editable.find { |o| o.name == @name.downcase } || editable.first
     end
 
     def base = main.base
@@ -254,8 +269,8 @@ module Ontolin
       name = name.to_s.strip.empty? ? Project.file_name(parsed.ontology_iri) : name.to_s.strip
       name = @name unless name.match?(NAME_PATTERN)
       existing = ontology(name)
-      if existing && existing.folder == folder
-        existing.import_turtle(text)
+      if existing && existing.readonly? == (folder == "vendor")
+        existing.import_turtle(text) # replaced where it is
         @journal << [existing.name] unless existing.readonly?
       else
         raise Error, "#{name} is already in #{existing.location}" if existing

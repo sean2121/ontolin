@@ -31,8 +31,8 @@ module Ontolin
   class Ontology
     UNDO_DEPTH = 20
 
-    # folder: "ontologies" (edited here) or "vendor" (borrowed, read-only).
-    attr_reader :name, :prefixes, :path, :graph, :folder
+    # location: the file's path inside its project ("BPMN/BPMN.ttl"); name: its file name in lower case ("bpmn").
+    attr_reader :name, :prefixes, :path, :graph, :location
     # Prefixes of the other ontologies of the project, for writing references to their terms.
     attr_accessor :shared_prefixes
 
@@ -40,11 +40,11 @@ module Ontolin
     @cache_lock = Mutex.new
 
     class << self
-      def open(path, state_dir)
+      def open(path, state_dir, root = File.dirname(path))
         @cache_lock.synchronize do
           cached = @cache[path]
           return cached if cached&.current?
-          @cache[path] = new(path, state_dir)
+          @cache[path] = new(path, state_dir, root)
         end
       end
 
@@ -56,10 +56,10 @@ module Ontolin
       def normalize_iri(iri) = iri.to_s.sub(%r{[#/]+\z}, "")
     end
 
-    def initialize(path, state_dir)
+    def initialize(path, state_dir, root = File.dirname(path))
       @path = path
-      @name = File.basename(path, ".ttl")
-      @folder = File.basename(File.dirname(path))
+      @name = File.basename(path, ".ttl").downcase.gsub(/[^a-z0-9_-]+/, "-")
+      @location = path.delete_prefix("#{root}/")
       @state_dir = state_dir
       @shared_prefixes = {}
       @undo = []
@@ -69,10 +69,11 @@ module Ontolin
       load_file
     end
 
-    def readonly? = @folder == "vendor"
+    # Borrowed from elsewhere: anything under a vendor/ folder stays as it is.
+    def readonly? = "/#{@location}".include?("/vendor/")
 
-    # "ontologies/eo.ttl": where the file is in its project.
-    def location = "#{@folder}/#{@name}.ttl"
+    # Name for this file's snapshot and earlier versions.
+    def state_key = @location.delete_suffix(".ttl").gsub(/[^A-Za-z0-9_-]+/, "__")
 
     # True while the in-memory graph matches (or is ahead of) the file on disk.
     def current?
@@ -88,7 +89,7 @@ module Ontolin
     end
 
     def snapshot_path
-      File.join(@state_dir, "cache", "#{@folder}-#{@name}.bin")
+      File.join(@state_dir, "cache", "#{state_key}.bin")
     end
 
     def load_file
@@ -234,7 +235,7 @@ module Ontolin
     end
 
     def history_dir
-      File.join(@state_dir, "history", @name)
+      File.join(@state_dir, "history", state_key)
     end
 
     def keep_history

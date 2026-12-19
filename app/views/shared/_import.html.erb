@@ -8,7 +8,7 @@
         <%= select_tag :folder, options_for_select([["ontologies/ — edited here", "ontologies"], ["vendor/ — borrowed, read-only", "vendor"]]), id: "import-folder" %>
       </label>
     </div>
-    <p class="prefs-note">The file is named after its ontology IRI (…/eo becomes eo.ttl). An ontology of the same name is replaced; Undo restores it.</p>
+    <p class="prefs-note">The file is named after its ontology IRI (…/eo becomes eo.ttl). An ontology of the same name is replaced where it is; Undo restores it.</p>
     <div class="dialog-foot">
       <button type="button" class="ghost" popovertarget="dlg-import" popovertargetaction="hide">Cancel</button>
       <button type="submit" class="primary">Add</button>

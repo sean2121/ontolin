@@ -35,7 +35,7 @@
           <li><span class="chip ghost">not here</span><code><%= iri %></code><span class="muted">Imported, but not in this project. Add its file to see its terms.</span></li>
         <% end %>
         <% current_project.broken.each do |file, message| %>
-          <li><span class="chip ghost"><%= File.basename(file) %></span><span class="muted">could not be read: <%= message.truncate(160) %></span></li>
+          <li><span class="chip ghost"><%= file %></span><span class="muted">could not be read: <%= message.truncate(160) %></span></li>
         <% end %>
       </ul>
     </section>

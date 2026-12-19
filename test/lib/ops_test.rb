@@ -328,6 +328,28 @@ class OpsTest < Minitest::Test
     assert_equal ["http://ex.org/elsewhere"], m.missing_imports.map(&:to_s)
   end
 
+  def test_a_cloned_folder_is_a_project_as_it_is
+    root = File.join(@dir, "repo")
+    FileUtils.mkdir_p([File.join(root, "BPMN"), File.join(root, "lib", "vendor"), File.join(root, ".git")])
+    File.write(File.join(root, "Repo.ttl"), "@prefix owl: <http://www.w3.org/2002/07/owl#> . <http://ex.org/repo> a owl:Ontology ; owl:imports <http://ex.org/repo/BPMN> .")
+    File.write(File.join(root, "BPMN", "BPMN.ttl"), "@prefix : <http://ex.org/repo/BPMN#> . @prefix owl: <http://www.w3.org/2002/07/owl#> . <http://ex.org/repo/BPMN> a owl:Ontology . :Task a owl:Class .")
+    File.write(File.join(root, "lib", "vendor", "x.ttl"), "@prefix : <http://ex.org/x#> . @prefix owl: <http://www.w3.org/2002/07/owl#> . :X a owl:Class .")
+    File.write(File.join(root, ".git", "junk.ttl"), "not turtle")
+    assert_includes Ontolin::Project.list(@dir), "repo"
+    repo = Ontolin::Project.open(@dir, "repo")
+    assert_equal ["BPMN/BPMN.ttl", "Repo.ttl", "lib/vendor/x.ttl"], repo.ontologies.map(&:location)
+    assert_equal [false, false, true], repo.ontologies.map(&:readonly?)
+    assert_equal "repo", repo.main.name
+    assert_empty repo.missing_imports
+    assert_empty repo.broken
+
+    Ontolin::Ops.apply(repo, [op("add_class", subject: "bpmn:Gateway", target: "bpmn:Task")])
+    repo.flush
+    assert_includes File.read(File.join(root, "BPMN", "BPMN.ttl")), "Gateway" # written where the file is
+    assert_includes File.read(File.join(root, "catalog-v001.xml")), %(<uri name="http://ex.org/repo/BPMN" uri="BPMN/BPMN.ttl"/>)
+    refute File.exist?(File.join(root, "ontologies"))
+  end
+
   def test_an_added_file_is_named_after_its_ontology
     zoo = zoo_project
     turtle = "@prefix owl: <http://www.w3.org/2002/07/owl#> . <http://ex.org/lib/Farm.owl> a owl:Ontology . <http://ex.org/lib/Farm.owl#Barn> a owl:Class ."
