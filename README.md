@@ -25,3 +25,5 @@ A project is read as one graph, `owl:imports` is resolved inside it, and an edit
 The triples are kept in [Oxigraph](https://github.com/oxigraph/oxigraph), one named graph per file (`urn:ontolin:g:<project>/<path>`), and can be queried with SPARQL at `http://localhost:7878/query`. The Turtle files stay the source: the store is filled from them, and an edit is written back to its file. Without `OXIGRAPH_URL` the triples are kept in memory instead. `SPARQL_LOG=1` prints every query and update with its time (`docker compose logs -f app`).
 
 Tests: `docker compose run --rm --no-deps -e RAILS_ENV=test app bin/rails test` (in memory; set `TEST_OXIGRAPH_URL` to run them on an Oxigraph server, which they empty)
+
+Style: `docker compose run --rm --no-deps app bundle exec rubocop` (the rules are in `.rubocop.yml`)

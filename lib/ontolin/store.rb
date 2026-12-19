@@ -21,7 +21,9 @@ module Ontolin
     end
 
     # A short tag for a graph's blank nodes, so that they stay apart when graphs are read together.
-    def self.tag(iri) = Zlib.crc32(iri.to_s).to_s(36)
+    def self.tag(iri)
+      Zlib.crc32(iri.to_s).to_s(36)
+    end
 
     def self.match?(st, s, p, o)
       (s.nil? || st.subject == s) && (p.nil? || st.predicate == p) && (o.nil? || st.object == o)
@@ -52,9 +54,13 @@ module Ontolin
         @stamps.delete(iri.to_s)
       end
 
-      def graphs(prefix) = @graphs.keys.select { |g| g.start_with?(prefix) }
+      def graphs(prefix)
+        @graphs.keys.select { |g| g.start_with?(prefix) }
+      end
 
-      def stamp(iri) = @stamps[iri.to_s]
+      def stamp(iri)
+        @stamps[iri.to_s]
+      end
 
       def stamp!(iri, value)
         @stamps[iri.to_s] = value
@@ -208,7 +214,9 @@ module Ontolin
 
       private
 
-      def rows(sparql) = select(sparql).dig("results", "bindings")
+      def rows(sparql)
+        select(sparql).dig("results", "bindings")
+      end
 
       def update_raw(sparql)
         logged(sparql) { check(http(:post, "/update", sparql, "Content-Type" => "application/sparql-update")) }
@@ -228,9 +236,13 @@ module Ontolin
         end
       end
 
-      def from(iris) = iris.map { |g| "FROM #{ref(g)}" }.join(" ")
+      def from(iris)
+        iris.map { |g| "FROM #{ref(g)}" }.join(" ")
+      end
 
-      def ref(iri) = "<#{iri.to_s.gsub(/[<>"{}|^`\\\s]/) { |c| format('%%%02X', c.ord) }}>"
+      def ref(iri)
+        "<#{iri.to_s.gsub(/[<>"{}|^`\\\s]/) { |c| format('%%%02X', c.ord) }}>"
+      end
 
       def term(t)
         return "<#{SKOLEM}#{t.id}>" if t.node?
@@ -250,7 +262,9 @@ module Ontolin
         end
       end
 
-      def node(id, nodes) = nodes ? (nodes[id] ||= RDF::Node.new(id)) : RDF::Node.new(id)
+      def node(id, nodes)
+        nodes ? (nodes[id] ||= RDF::Node.new(id)) : RDF::Node.new(id)
+      end
 
       def check(res)
         raise Error, "store error #{res.code}: #{res.body.to_s.strip[0, 300]}" unless res.is_a?(Net::HTTPSuccess)
@@ -312,23 +326,37 @@ module Ontolin
         end
       end
 
-      def has_subject?(s) = !about(s).empty?
+      def has_subject?(s)
+        !about(s).empty?
+      end
 
       def has_statement?(st)
         !query({ subject: st.subject, predicate: st.predicate, object: st.object }.compact).empty?
       end
 
-      def statements = (@all ||= @store.query(@iris, nil, nil, nil, @nodes))
+      def statements
+        (@all ||= @store.query(@iris, nil, nil, nil, @nodes))
+      end
 
-      def each_statement(&block) = statements.each(&block)
+      def each_statement(&block)
+        statements.each(&block)
+      end
 
-      def subjects = statements.map(&:subject).uniq
+      def subjects
+        statements.map(&:subject).uniq
+      end
 
-      def count = statements.size
+      def count
+        statements.size
+      end
 
-      def empty? = !@store.ask(@iris)
+      def empty?
+        !@store.ask(@iris)
+      end
 
-      def search(text, limit = 200) = @store.search(@iris, text, limit)
+      def search(text, limit = 200)
+        @store.search(@iris, text, limit)
+      end
 
       private
 
@@ -381,23 +409,33 @@ module Ontolin
         extra.empty? ? kept : (kept + extra).uniq
       end
 
-      def has_subject?(s) = !query({ subject: s }).empty?
+      def has_subject?(s)
+        !query({ subject: s }).empty?
+      end
 
       def has_statement?(st)
         !query({ subject: st.subject, predicate: st.predicate, object: st.object }.compact).empty?
       end
 
-      def statements = query
+      def statements
+        query
+      end
 
-      def each_statement(&block) = statements.each(&block)
+      def each_statement(&block)
+        statements.each(&block)
+      end
 
-      def count = statements.size
+      def count
+        statements.size
+      end
     end
   end
 
   class << self
     attr_writer :store
 
-    def store = (@store ||= Store.build)
+    def store
+      (@store ||= Store.build)
+    end
   end
 end

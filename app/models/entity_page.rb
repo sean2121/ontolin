@@ -32,23 +32,63 @@ class EntityPage
     @full_graph = full_graph
   end
 
-  def id = e[:id]
-  # The file of the term's ontology, when it is not the project's main one ("vendor/eo.ttl").
-  def from = e[:from]
-  # Terms of vendor/ ontologies stay as they were borrowed.
-  def vendored? = e[:readonly].present?
-  def readonly? = builtin? || vendored?
-  def label = e[:label]
-  def iri = e[:iri]
-  def kinds = e[:kinds]
-  def path = e[:path]
-  def tab = Outline.tab_for(kinds)
+  def id
+    e[:id]
+  end
 
-  def class? = kinds.include?("class")
-  def concept? = kinds.include?("concept")
-  def property? = kinds.any? { |k| k.end_with?("property") }
-  def builtin? = kinds.include?("builtin")
-  def thing? = builtin? && id == "owl:Thing"
+  # The file of the term's ontology, when it is not the project's main one ("vendor/eo.ttl").
+  def from
+    e[:from]
+  end
+
+  # Terms of vendor/ ontologies stay as they were borrowed.
+  def vendored?
+    e[:readonly].present?
+  end
+
+  def readonly?
+    builtin? || vendored?
+  end
+
+  def label
+    e[:label]
+  end
+
+  def iri
+    e[:iri]
+  end
+
+  def kinds
+    e[:kinds]
+  end
+
+  def path
+    e[:path]
+  end
+
+  def tab
+    Outline.tab_for(kinds)
+  end
+
+  def class?
+    kinds.include?("class")
+  end
+
+  def concept?
+    kinds.include?("concept")
+  end
+
+  def property?
+    kinds.any? { |k| k.end_with?("property") }
+  end
+
+  def builtin?
+    kinds.include?("builtin")
+  end
+
+  def thing?
+    builtin? && id == "owl:Thing"
+  end
 
   def kind_name(kind)
     { "property" => "rdf property", "builtin" => "built-in" }[kind] || kind.tr("_", " ")
@@ -76,9 +116,14 @@ class EntityPage
     nodes_in("skos:broader") + nodes_out("skos:narrower")
   end
 
-  def individual? = kinds.include?("individual")
+  def individual?
+    kinds.include?("individual")
+  end
+
   # The classes an individual belongs to.
-  def types = nodes_out("rdf:type").reject { |n| BUILTIN_TYPES.include?(n[:id]) || n[:id] == "owl:Thing" }
+  def types
+    nodes_out("rdf:type").reject { |n| BUILTIN_TYPES.include?(n[:id]) || n[:id] == "owl:Thing" }
+  end
 
   # The terms around this one, laid out for drawing. Nil when there is nothing to draw.
   def graph
@@ -89,16 +134,27 @@ class EntityPage
     NeighborGraph.new(label, above: above, below: children, out: links[:out], incoming: links[:in], instance: above.equal?(types) || (individual? && !class? && !concept?), full: @full_graph)
   end
 
-  def domain = nodes_where { |p| domain?(p) }
-  def range = nodes_where { |p| range?(p) }
+  def domain
+    nodes_where { |p| domain?(p) }
+  end
 
-  def axioms = e[:axioms] || { equivalent_to: [], subclass_of: [], disjoint_with: [] }
+  def range
+    nodes_where { |p| range?(p) }
+  end
+
+  def axioms
+    e[:axioms] || { equivalent_to: [], subclass_of: [], disjoint_with: [] }
+  end
+
   def description_empty?
     axioms.values.all?(&:empty?) && relations.empty? && incoming.empty? && referenced_by.empty? && !builtin? &&
       !(concept? && (parents.any? || children.any?))
   end
+
   # Named superclasses first, then class expressions.
-  def subclass_of = axioms[:subclass_of].sort_by { |tokens| tokens.size == 1 && tokens[0].key?(:id) ? 0 : 1 }
+  def subclass_of
+    axioms[:subclass_of].sort_by { |tokens| tokens.size == 1 && tokens[0].key?(:id) ? 0 : 1 }
+  end
 
   def relations
     rows = e[:out].reject do |r|
@@ -128,10 +184,27 @@ class EntityPage
 
   private
 
-  def node?(term) = term.key?(:id)
-  def domain?(p) = p == "rdfs:domain" || p.end_with?(":domainIncludes")
-  def range?(p) = p == "rdfs:range" || p.end_with?(":rangeIncludes")
-  def nodes_out(p) = e[:out].select { |r| r[:p] == p && node?(r[:o]) }.map { |r| r[:o] }
-  def nodes_in(p) = e[:in].select { |r| r[:p] == p && node?(r[:s]) }.map { |r| r[:s] }
-  def nodes_where = e[:out].select { |r| yield(r[:p]) && node?(r[:o]) }.map { |r| r[:o] }
+  def node?(term)
+    term.key?(:id)
+  end
+
+  def domain?(p)
+    p == "rdfs:domain" || p.end_with?(":domainIncludes")
+  end
+
+  def range?(p)
+    p == "rdfs:range" || p.end_with?(":rangeIncludes")
+  end
+
+  def nodes_out(p)
+    e[:out].select { |r| r[:p] == p && node?(r[:o]) }.map { |r| r[:o] }
+  end
+
+  def nodes_in(p)
+    e[:in].select { |r| r[:p] == p && node?(r[:s]) }.map { |r| r[:s] }
+  end
+
+  def nodes_where
+    e[:out].select { |r| yield(r[:p]) && node?(r[:o]) }.map { |r| r[:o] }
+  end
 end

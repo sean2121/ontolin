@@ -99,9 +99,13 @@ module Ontolin
     end
 
     # In the namespace of one of the project's ontologies.
-    def member?(uri) = @p.local?(uri)
+    def member?(uri)
+      @p.local?(uri)
+    end
 
-    def in_scope?(uri) = @scope.nil? || @p.owner_of(uri).equal?(@scope)
+    def in_scope?(uri)
+      @scope.nil? || @p.owner_of(uri).equal?(@scope)
+    end
 
     def display(uri)
       id = @p.compact(uri)

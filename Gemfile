@@ -36,6 +36,9 @@ group :development, :test do
 
   # Audits gems for known security defects (use config/bundler-audit.yml to ignore issues)
   gem "bundler-audit", require: false
+
+  # Style rules (.rubocop.yml)
+  gem "rubocop", require: false
 end
 
 group :development do

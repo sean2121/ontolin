@@ -53,7 +53,9 @@ module Ontolin
       end
 
       # "http://ex.org/onto#", "http://ex.org/onto/" and "http://ex.org/onto" name the same ontology.
-      def normalize_iri(iri) = iri.to_s.sub(%r{[#/]+\z}, "")
+      def normalize_iri(iri)
+        iri.to_s.sub(%r{[#/]+\z}, "")
+      end
 
       def graph_iri(project, location)
         RDF::URI("#{Store::GRAPHS}#{project}/#{location.gsub(/[^A-Za-z0-9._~\/-]/) { |c| c.bytes.map { |b| format('%%%02X', b) }.join }}")
@@ -74,13 +76,19 @@ module Ontolin
       sync
     end
 
-    def store = Ontolin.store
+    def store
+      Ontolin.store
+    end
 
     # Borrowed from elsewhere: anything under a vendor/ folder stays as it is.
-    def readonly? = "/#{@location}".include?("/vendor/")
+    def readonly?
+      "/#{@location}".include?("/vendor/")
+    end
 
     # Name for this file's earlier versions.
-    def state_key = @location.delete_suffix(".ttl").gsub(/[^A-Za-z0-9_-]+/, "__")
+    def state_key
+      @location.delete_suffix(".ttl").gsub(/[^A-Za-z0-9_-]+/, "__")
+    end
 
     # True while the store has what the file has (or is ahead of it, with a write on its way).
     def current?
@@ -115,7 +123,9 @@ module Ontolin
     end
 
     # This ontology's statements, as View and Ops read them. A new object after every edit.
-    def graph = (@graph ||= Store::Graph.new(store, [@iri]))
+    def graph
+      (@graph ||= Store::Graph.new(store, [@iri]))
+    end
 
     # The IRI this ontology is imported by: the one it declares, else its namespace.
     def ontology_iri
@@ -133,7 +143,9 @@ module Ontolin
       graph.query({ predicate: OWL.imports }).map(&:object).select(&:uri?).uniq
     end
 
-    def empty? = graph.empty?
+    def empty?
+      graph.empty?
+    end
 
     # An edit: statements to add and to remove. The file as it was is kept for undo, unless this
     # is itself an undo (history: false).
@@ -189,7 +201,9 @@ module Ontolin
 
     private
 
-    def file_stamp = "#{File.mtime(@path).to_r}-#{File.size(@path)}"
+    def file_stamp
+      "#{File.mtime(@path).to_r}-#{File.size(@path)}"
+    end
 
     # The store changed: what was read from it is stale.
     def changed

@@ -1,0 +1,20 @@
+# Only the rules listed here are checked; more are added as the code is brought in line with them.
+AllCops:
+  NewCops: disable
+  DisabledByDefault: true
+  SuggestExtensions: false
+  Exclude:
+    - "bin/**/*"
+    - "db/**/*"
+    - "vendor/**/*"
+    - "tmp/**/*"
+    - "data/**/*"
+    - "node_modules/**/*"
+
+# No "def name = expression": every method is written with def ... end.
+Style/EndlessMethod:
+  Enabled: true
+  EnforcedStyle: disallow
+
+Layout/EmptyLineBetweenDefs:
+  Enabled: true

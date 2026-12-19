@@ -13,9 +13,13 @@ class ApplicationController < ActionController::Base
 
   private
 
-  def current_project? = project_name.present?
+  def current_project?
+    project_name.present?
+  end
 
-  def render_mode = cookies[:render] == "label" ? "label" : "name"
+  def render_mode
+    cookies[:render] == "label" ? "label" : "name"
+  end
 
   # Kept per browser as "project/ontology"; it holds only while that project is open.
   def scope
@@ -25,9 +29,13 @@ class ApplicationController < ActionController::Base
   end
 
   # "light" or "dark"; nil follows the system.
-  def theme = cookies[:theme].to_s[/\A(light|dark)\z/]
+  def theme
+    cookies[:theme].to_s[/\A(light|dark)\z/]
+  end
 
-  def llm_model = cookies[:model].to_s[Ontolin::LLM::MODEL_ID]
+  def llm_model
+    cookies[:model].to_s[Ontolin::LLM::MODEL_ID]
+  end
 
   # Stored as IRIs, so the same choice works in every project.
   def label_props

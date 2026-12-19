@@ -20,9 +20,13 @@ module ApplicationHelper
   end
 
   # The assistant's log of one project; it stays in place while moving around that project.
-  def chat_log_id = "chat-log-#{current_project.name}"
+  def chat_log_id
+    "chat-log-#{current_project.name}"
+  end
 
-  def dot(kind) = tag.i(class: "dot #{kind}")
+  def dot(kind)
+    tag.i(class: "dot #{kind}")
+  end
 
   def dot_for(kinds)
     kind = kinds.first.to_s

@@ -14,7 +14,9 @@ module Api
       render json: { provider: Ontolin::LLM.provider, model: Ontolin::LLM.model, actions: Ontolin::Ops::ACTIONS }
     end
 
-    def index = render(json: project_names)
+    def index
+      render(json: project_names)
+    end
 
     def create
       b = body
@@ -22,7 +24,9 @@ module Api
       render json: { ok: true }
     end
 
-    def tree = render(json: { base: current_project.base, **outline.trees })
+    def tree
+      render(json: { base: current_project.base, **outline.trees })
+    end
 
     def ontologies
       render json: {
@@ -31,13 +35,21 @@ module Api
       }
     end
 
-    def entity = render(json: ontology_view.entity(current_project.resolve(params[:id])))
+    def entity
+      render(json: ontology_view.entity(current_project.resolve(params[:id])))
+    end
 
-    def search = render(json: ontology_view.search(params[:q]))
+    def search
+      render(json: ontology_view.search(params[:q]))
+    end
 
-    def preview = render(json: { changes: changes_for(body["ops"]) })
+    def preview
+      render(json: { changes: changes_for(body["ops"]) })
+    end
 
-    def apply = render(json: { changes: apply_ops(body["ops"]) })
+    def apply
+      render(json: { changes: apply_ops(body["ops"]) })
+    end
 
     def ask
       text = body["text"].to_s.strip
@@ -66,19 +78,31 @@ module Api
 
     private
 
-    def body = JSON.parse(request.raw_post.presence || "{}")
+    def body
+      JSON.parse(request.raw_post.presence || "{}")
+    end
 
-    def ui_lang = params[:lang].presence || super
+    def ui_lang
+      params[:lang].presence || super
+    end
 
-    def render_mode = params[:render] == "label" ? "label" : "name"
+    def render_mode
+      params[:render] == "label" ? "label" : "name"
+    end
 
     # "model" in the body or the query of /ask
-    def llm_model = (params[:model] || body["model"]).to_s[Ontolin::LLM::MODEL_ID]
+    def llm_model
+      (params[:model] || body["model"]).to_s[Ontolin::LLM::MODEL_ID]
+    end
 
     # ?label_props=skos:altLabel,rdfs:label
-    def scope = (current_project.ontology(params[:scope].to_s) if params[:scope].present?)
+    def scope
+      (current_project.ontology(params[:scope].to_s) if params[:scope].present?)
+    end
 
-    def label_props = params[:label_props].to_s.split(",").filter_map { |id| current_project.resolve(id) }.presence
+    def label_props
+      params[:label_props].to_s.split(",").filter_map { |id| current_project.resolve(id) }.presence
+    end
 
     def require_api_content_type
       head :unsupported_media_type unless %w[application/json text/turtle].include?(request.media_type)

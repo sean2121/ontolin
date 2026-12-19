@@ -12,7 +12,9 @@ class Outline
 
   BUILTIN = Ontolin::View::BUILTIN_ANNOTATIONS.to_set(&:to_s).freeze
 
-  def self.tab(key) = TABS.find { |t| t[:key] == key }
+  def self.tab(key)
+    TABS.find { |t| t[:key] == key }
+  end
 
   # The tab an entity of these kinds is listed in.
   def self.tab_for(kinds)
@@ -28,9 +30,13 @@ class Outline
     @index = @trees.transform_values { |nodes| {}.tap { |index| annotate(nodes, index) } }
   end
 
-  def roots(key) = @trees.fetch(key.to_sym)
+  def roots(key)
+    @trees.fetch(key.to_sym)
+  end
 
-  def children(key, id) = @index.fetch(key.to_sym)[id]&.dig(:children) || []
+  def children(key, id)
+    @index.fetch(key.to_sym)[id]&.dig(:children) || []
+  end
 
   # Number of entities in a tab; built-in ones (owl:Thing, rdfs:label ...) are listed but not counted.
   def count(key)

@@ -80,6 +80,7 @@ GEM
       connection_pool (>= 2, < 4)
       opentelemetry-api (>= 1.2.4, < 2)
       standardwebhooks (~> 1.0)
+    ast (2.4.3)
     base64 (0.3.0)
     bcp47_spec (0.2.1)
     bigdecimal (3.3.1)
@@ -123,7 +124,9 @@ GEM
       rdoc (>= 4.0.0)
       reline (>= 0.4.2)
     json (3.3.1)
+    language_server-protocol (3.17.0.6)
     link_header (0.0.8)
+    lint_roller (1.1.0)
     logger (1.7.0)
     loofah (2.25.3)
       crass (~> 1.0.2)
@@ -170,6 +173,10 @@ GEM
     opentelemetry-api (1.12.0)
       logger
     ostruct (0.6.3)
+    parallel (2.3.0)
+    parser (3.3.14.0)
+      ast (~> 2.4.1)
+      racc
     pp (0.6.4)
       prettyprint
     prettyprint (0.2.1)
@@ -226,6 +233,7 @@ GEM
       thor (~> 1.0, >= 1.2.2)
       tsort (>= 0.2)
       zeitwerk (~> 2.6)
+    rainbow (3.1.1)
     rake (13.4.2)
     rbs (4.3.0)
       logger
@@ -250,8 +258,26 @@ GEM
       tsort
     readline (0.0.4)
       reline
+    regexp_parser (2.13.4)
     reline (0.8.0)
       io-console (~> 0.9)
+    rubocop (1.93.0)
+      json (>= 2.3)
+      language_server-protocol (~> 3.17.0.2)
+      lint_roller (~> 1.1.0)
+      parallel (>= 1.10)
+      parser (>= 3.3.0.2)
+      rainbow (>= 2.2.2, < 4.0)
+      regexp_parser (>= 2.11.3, < 3.0)
+      rubocop-ast (>= 1.54.0, < 2.0)
+      ruby-progressbar (~> 1.7)
+      unicode-display_width (>= 2.4.0, < 4.0)
+    rubocop-ast (1.54.0)
+      ast (~> 2.4)
+      parser (>= 3.3.7.2)
+      prism (>= 1.7)
+      racc
+    ruby-progressbar (1.13.0)
     scanf (1.0.0)
     securerandom (0.4.1)
     sqlite3 (2.10.2-aarch64-linux-gnu)
@@ -277,6 +303,9 @@ GEM
       railties (>= 7.1.0)
     tzinfo (2.0.6)
       concurrent-ruby (~> 1.0)
+    unicode-display_width (3.3.0)
+      unicode-emoji (~> 4.3)
+    unicode-emoji (4.3.0)
     unicode-types (1.12.0)
     uri (1.1.4)
     useragent (0.16.11)
@@ -311,6 +340,7 @@ DEPENDENCIES
   rails (~> 8.1.4, >= 8.1.4.1)
   rdf (~> 3.3)
   rdf-turtle (~> 3.3)
+  rubocop
   sqlite3 (>= 2.1)
   stimulus-rails
   turbo-rails

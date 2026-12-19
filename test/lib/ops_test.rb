@@ -14,7 +14,9 @@ class OpsTest < Minitest::Test
     FileUtils.rm_rf(@dir)
   end
 
-  def op(action, **f) = { "action" => action }.merge(f.transform_keys(&:to_s))
+  def op(action, **f)
+    { "action" => action }.merge(f.transform_keys(&:to_s))
+  end
 
   def test_resolve_and_compact
     assert_equal "http://example.org/sample#Customer", @p.resolve("Customer").to_s

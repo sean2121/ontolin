@@ -53,7 +53,9 @@ module Ontolin
       end
 
       # The Turtle files of a project folder, at any depth (dot folders such as .ontolin and .git are skipped).
-      def files(root) = Dir.glob(File.join(root, "**", "*.ttl")).sort
+      def files(root)
+        Dir.glob(File.join(root, "**", "*.ttl")).sort
+      end
 
       # Data directories from before projects were folders: each Turtle file becomes a project of its own.
       def migrate(dir)
@@ -85,9 +87,13 @@ module Ontolin
     end
 
     # Projects are addressed by name in URLs.
-    def to_param = name
+    def to_param
+      name
+    end
 
-    def state_dir = File.join(@root, ".ontolin")
+    def state_dir
+      File.join(@root, ".ontolin")
+    end
 
     # Looks at the files again; done once per request, since files may be added or changed outside.
     def refresh
@@ -123,23 +129,37 @@ module Ontolin
     end
 
     # Files that could not be read: { path => message }.
-    def broken = (@broken || {}).transform_keys { |f| f.delete_prefix("#{@root}/") }
+    def broken
+      (@broken || {}).transform_keys { |f| f.delete_prefix("#{@root}/") }
+    end
 
-    def ontology(name) = @ontologies.find { |o| o.name == name }
+    def ontology(name)
+      @ontologies.find { |o| o.name == name }
+    end
 
-    def editable = @ontologies.reject(&:readonly?)
+    def editable
+      @ontologies.reject(&:readonly?)
+    end
 
     def main
       editable.find { |o| o.name == @name.downcase } || editable.first
     end
 
-    def base = main.base
+    def base
+      main.base
+    end
 
-    def dirty? = @ontologies.any?(&:dirty?)
+    def dirty?
+      @ontologies.any?(&:dirty?)
+    end
 
-    def flush = @ontologies.each(&:flush)
+    def flush
+      @ontologies.each(&:flush)
+    end
 
-    def store = Ontolin.store
+    def store
+      Ontolin.store
+    end
 
     # Caches a value for the current state of the ontologies (an edit or a reload makes a new state).
     def memo(key)
@@ -155,7 +175,9 @@ module Ontolin
     alias view_graph graph
 
     # That graph with room for planned changes on top; nothing is written through it.
-    def fork_graph = Store::Overlay.new(graph)
+    def fork_graph
+      Store::Overlay.new(graph)
+    end
 
     # Prefixes for reading and writing terms: the main ontology's own, then those of the others.
     # Another ontology's default namespace goes by its file name (eo:EnterpriseObject).
@@ -189,12 +211,18 @@ module Ontolin
     end
 
     # In the namespace of one of this project's ontologies.
-    def local?(uri) = @ontologies.any? { |o| o.local?(uri) }
+    def local?(uri)
+      @ontologies.any? { |o| o.local?(uri) }
+    end
 
-    def defined?(uri) = graph.has_subject?(uri)
+    def defined?(uri)
+      graph.has_subject?(uri)
+    end
 
     # The project while working in one of its ontologies: new terms written without a prefix go there.
-    def scoped(ontology) = ontology && !ontology.readonly? ? Scoped.new(self, ontology) : self
+    def scoped(ontology)
+      ontology && !ontology.readonly? ? Scoped.new(self, ontology) : self
+    end
 
     class Scoped < SimpleDelegator
       def initialize(project, ontology)
@@ -202,7 +230,9 @@ module Ontolin
         @ontology = ontology
       end
 
-      def main = @ontology
+      def main
+        @ontology
+      end
 
       def resolve(token)
         t = token.to_s.strip
@@ -352,7 +382,9 @@ module Ontolin
       (store.graphs(mine) - @ontologies.map { |o| o.iri.to_s }).each { |g| store.drop(g) }
     end
 
-    def compact_term(t) = t.uri? ? compact(t) : t.to_s
+    def compact_term(t)
+      t.uri? ? compact(t) : t.to_s
+    end
 
     # catalog-v001.xml (OASIS XML Catalog, as Protégé and ROBOT read it): where each ontology IRI is here.
     def write_catalog
