@@ -26,6 +26,8 @@ class EntityPage
                        ["Meaning of (class or property)", "link_concept"]].freeze
   CARDINALITIES = [["exactly 1 (1..1)", "1..1"], ["at most 1 (0..1)", "0..1"], ["at least 1 (1..*)", "1..*"], ["any number (0..*)", "0..*"]].freeze
   PROPERTY_KINDS = %w[object_property datatype_property property].freeze
+  # What the statements of a concept point at: other concepts and schemes, or (Meaning of) a class or property.
+  LINKED_FROM_CONCEPT = (%w[concept scheme class] + PROPERTY_KINDS).freeze
   NEW_PROPERTIES = [["Object property (to another class)", "add_object_property"], ["Data property (a value)", "add_datatype_property"]].freeze
   BUILTIN_TYPES = %w[owl:Class rdfs:Class skos:Concept owl:ObjectProperty owl:DatatypeProperty owl:NamedIndividual].freeze
   BUILTIN_TEXT = {
@@ -261,7 +263,7 @@ class EntityPage
     elsif concept?
       { title: "Add to the description of #{label}", hidden: subject,
         fields: [{ name: "op[action]", label: "Statement", options: CONCEPT_ADDITIONS },
-                 { name: "op[target]", label: "Concept or scheme (id or IRI)", required: true, complete: %w[concept scheme] }] }
+                 { name: "op[target]", label: "Concept, scheme, class or property (id or IRI)", required: true, complete: LINKED_FROM_CONCEPT }] }
     elsif scheme?
       { title: "Add a top concept to #{label}", hidden: { "op[action]" => "add_top_concept", "op[target]" => id },
         fields: [{ name: "op[subject]", label: "Concept (id)", required: true, complete: %w[concept] }] }

@@ -272,7 +272,7 @@ class PagesTest < ActionDispatch::IntegrationTest
 
   test "a field that names a term is completed from the search" do
     get project_entity_path("sample", ":Revenue")
-    assert_select "#dlg-describe input[name='op[target]'][data-controller=complete][data-complete-kinds-value=?]", %w[concept scheme].to_json
+    assert_select "#dlg-describe input[name='op[target]'][data-controller=complete][data-complete-kinds-value=?]", EntityPage::LINKED_FROM_CONCEPT.to_json
     assert_select "#dlg-describe input[data-complete-url-value=?]", project_search_path("sample", format: :json)
     get project_search_path("sample", format: :json, q: "net")
     hit = response.parsed_body.find { |term| term["id"] == ":NetRevenue" }
