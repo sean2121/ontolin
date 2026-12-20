@@ -374,6 +374,7 @@ module Ontolin
       FileUtils.mkdir_p(File.join(@root, "ontologies"))
       File.write(File.join(@root, "ontologies", "#{name}.ttl"), "@prefix : <#{base}> .\n")
       refresh
+      gather_terms_of(ontology(name))
       ontology(name)
     end
 
@@ -453,6 +454,16 @@ module Ontolin
       home = owner_of(anchor_of(statement.subject, added)) if home.nil? && statement.subject.node?
       home = editable.find { |o| describes.call(o, statement.subject) } || main if home.nil? || home.readonly?
       home
+    end
+
+    # Terms that were given names in an ontology's namespace before it had a file are in other files:
+    # they move to it, with the class expressions that hang from them. One edit, which Undo takes back.
+    def gather_terms_of(ontology)
+      elsewhere = editable.reject { |o| o.equal?(ontology) }
+      own = elsewhere.flat_map { |o| o.graph.statements.select { |st| st.subject.uri? && ontology.local?(st.subject) } }
+      below = own.flat_map { |st| ClassExpression.statements_below(graph, st.object) }
+      moved = (own + below).uniq
+      commit([[moved, moved]]) if moved.any?
     end
 
     def record(steps)

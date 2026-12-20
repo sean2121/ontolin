@@ -118,6 +118,21 @@ class EditingTest < ActionDispatch::IntegrationTest
     assert_equal "@prefix : <http://ex.org/shop/model#> .\n", response.body
   end
 
+  test "a new ontology takes the terms that are named in its namespace already" do
+    propose_and_apply(action: "rename", subject: ":Drink", target: "http://ex.org/shop/concept#Drink")
+    project = Ontolin::Project.open(@dir, "shop")
+    project.flush
+    assert_match(%r{<http://ex.org/shop/concept#Drink> a skos:Concept}, File.read(File.join(@dir, "shop", "ontologies", "shop.ttl")))
+    post ontology_project_path("shop"), params: { name: "concept" }
+    project.flush
+    assert_match(/^:Drink a skos:Concept/, File.read(File.join(@dir, "shop", "ontologies", "concept.ttl")))
+    shop = File.read(File.join(@dir, "shop", "ontologies", "shop.ttl"))
+    assert_no_match(/Drink> a skos:Concept|^concept:Drink a/, shop)
+    assert_match(/skos:broader :Food,\s+concept:Drink;/, shop) # Soup, which stays, points at it by its prefix
+    get project_entity_path("shop", "concept:Drink")
+    assert_select "h1", "concept:Drink"
+  end
+
   test "a scheme is not a broader concept" do
     post project_review_path("shop"), params: { op: { action: "add_broader", subject: ":Drink", target: ":Menu" } }
     assert_select ".warn", /:Menu is a concept scheme, not a concept/
