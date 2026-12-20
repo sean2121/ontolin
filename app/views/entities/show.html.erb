@@ -139,6 +139,11 @@
                removable.call(expr(tokens), { action: "remove_disjoint_with", subject: p.id, text: text }, "#{p.label} and #{text} may share members again.")
              end %>
         <% end %>
+        <% group.call("Properties", p.properties, title: "Properties whose domain is #{p.label} or a class above it") do |prop|
+             words = [ref(prop), (tag.span("→", class: "muted") if prop[:range]), (ref(prop[:range]) if prop[:range]),
+                      (tag.span("from #{prop[:from][:label]}", class: "muted") if prop[:from])]
+             tag.span(safe_join(words.compact, " "), class: "expr")
+           end %>
         <% group.call("Constraints", p.constraints, title: "What the data must look like (SHACL)") do |constraint|
              words = [ref(constraint[:p]), tag.span(constraint[:cardinality], class: "num"), (ref(constraint[:type]) if constraint[:type])]
              removable.call(tag.span(safe_join(words.compact, " "), class: "expr"),

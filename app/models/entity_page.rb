@@ -234,6 +234,12 @@ class EntityPage
             "A constraint on the same property is replaced." }
   end
 
+  # The properties whose domain is this class or a class above it: [{ id:, label:, range:, from: }],
+  # from being the class it is inherited from.
+  def properties
+    class? && !thing? ? e[:props] || [] : []
+  end
+
   # The constraints the SHACL shapes of this class state: [{ p:, cardinality:, type: }].
   def constraints
     e[:constraints] || []

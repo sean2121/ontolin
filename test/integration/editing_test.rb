@@ -133,6 +133,13 @@ class EditingTest < ActionDispatch::IntegrationTest
     assert_select "h1", "concept:Drink"
   end
 
+  test "a class page lists its properties, with those of the classes above it" do
+    propose_and_apply(action: "add_object_property", subject: "servedWith", domain: ":Pizza", range: ":CheeseTopping")
+    propose_and_apply(action: "add_datatype_property", subject: "price", domain: ":Margherita")
+    get project_entity_path("shop", ":Margherita")
+    assert_equal ["price → xsd:string", "servedWith → CheeseTopping from Pizza"], rows("Properties").map { |row| row.gsub(/\s+/, " ") }
+  end
+
   test "a scheme is not a broader concept" do
     post project_review_path("shop"), params: { op: { action: "add_broader", subject: ":Drink", target: ":Menu" } }
     assert_select ".warn", /:Menu is a concept scheme, not a concept/
