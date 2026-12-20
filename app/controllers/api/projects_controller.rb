@@ -43,6 +43,13 @@ module Api
       render(json: ontology_view.search(params[:q]))
     end
 
+    def validation
+      issues = checks.flat_map(&:issues).map do |issue|
+        { level: issue.level, rule: issue.rule, message: issue.message, terms: issue.terms.map { |term| current_project.compact(term) } }
+      end
+      render json: { issues: issues }
+    end
+
     def preview
       render(json: { changes: changes_for(body["ops"]) })
     end
@@ -60,6 +67,11 @@ module Api
 
     def undo
       WRITE_LOCK.synchronize { current_project.undo }
+      render json: { ok: true }
+    end
+
+    def redo
+      WRITE_LOCK.synchronize { current_project.redo }
       render json: { ok: true }
     end
 

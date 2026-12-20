@@ -1,12 +1,23 @@
 <%# A built-in root (owl:Thing ...) starts open with its children in place; every other level loads when opened. %>
 <% kids = n[:children] || [] %>
-<% name = link_to n[:label], e_path(n[:id]), class: "name#{" included" if n[:readonly]}", title: n[:from] ? "#{n[:id]} (#{n[:from]})" : n[:id], data: { turbo_frame: "main" } %>
+<% mark = dot(n[:scheme] ? "scheme" : tab[:dot]) %>
+<%# In the class and concept trees a row takes a dragged term; the project's own classes and concepts are dragged. %>
+<% takes = tab[:add].present? %>
+<% moves = takes && !n[:readonly] && !n[:scheme] && !(tab[:rooted] && depth.zero?) %>
+<% name = link_to n[:label], e_path(n[:id]), class: "name#{" included" if n[:readonly]}", title: n[:from] ? "#{n[:id]} (#{n[:from]})" : n[:id], draggable: false, data: { turbo_frame: "main" } %>
+<%# The + of a row opens the sidebar's dialog for a new term under it (classes and concepts). %>
+<% if tab[:add] %>
+  <% child = n[:scheme] ? "top concept" : tab[:child] %>
+  <% add = tag.button "+", type: "button", class: "row-add", title: "New #{child} of #{n[:label]}",
+             data: { action: "outline#add", outline_op_param: tab[:add], outline_under_param: n[:id], outline_title_param: "New #{child} of #{n[:label]}",
+                     outline_hint_param: (Outline::NUMBERED_HINT if Ontolin::Ops::NUMBERED.key?(tab[:add])) } %>
+<% end %>
 <li>
   <% if kids.any? %>
     <% open = tab[:rooted] && depth.zero? %>
     <details <%= "open" if open %>>
-      <summary class="row" data-id="<%= n[:id] %>" style="padding-left: <%= 8 + depth * 14 %>px">
-        <span class="caret"></span><%= dot(tab[:dot]) %><%= name %><span class="n"><%= n[:n] %></span>
+      <summary class="row" data-id="<%= n[:id] %>" <%= "data-drop" if takes %> <%= "draggable=true" if moves %> style="padding-left: <%= 8 + depth * 14 %>px">
+        <span class="caret"></span><%= mark %><%= name %><%= add %><span class="n"><%= n[:n] %></span>
       </summary>
       <% if open %>
         <ul><%= render partial: "trees/node", collection: kids, as: :n, locals: { tab: tab, depth: depth + 1 } %></ul>
@@ -16,8 +27,8 @@
       <% end %>
     </details>
   <% else %>
-    <div class="row" data-id="<%= n[:id] %>" style="padding-left: <%= 8 + depth * 14 %>px">
-      <span class="caret none"></span><%= dot(tab[:dot]) %><%= name %>
+    <div class="row" data-id="<%= n[:id] %>" <%= "data-drop" if takes %> <%= "draggable=true" if moves %> style="padding-left: <%= 8 + depth * 14 %>px">
+      <span class="caret none"></span><%= mark %><%= name %><%= add %>
     </div>
   <% end %>
 </li>

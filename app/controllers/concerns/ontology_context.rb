@@ -62,6 +62,11 @@ module OntologyContext
     current_project.memo([:outline, ui_lang, render_mode, label_props, scope&.name]) { Outline.new(ontology_view) }
   end
 
+  # What the checks find in the project: the SKOS checks of the vocabulary, then the SHACL validation of the data.
+  def checks
+    [Ontolin::SkosCheck.new(current_project), Ontolin::ShaclCheck.new(current_project)]
+  end
+
   # The terms of this project among the ids an answer names.
   def known_terms(ids)
     graph = current_project.graph

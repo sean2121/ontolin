@@ -54,7 +54,14 @@ class ProjectsController < ApplicationController
     redirect_to project_path(current_project), status: :see_other
   end
 
+  def add_ontology
+    WRITE_LOCK.synchronize { current_project.add_ontology(params[:name], base: params[:base]) }
+    redirect_to project_path(current_project), status: :see_other
+  end
+
+  # One ontology as Turtle (the main one unless another is named), or the whole project as a zip archive.
   def export
+    return send_data(current_project.to_zip, type: "application/zip", filename: "#{current_project.name}.zip") if params[:format] == "zip"
     ontology = params[:ontology].present? ? current_project.ontology(params[:ontology]) : current_project.main
     raise Ontolin::Error, "no ontology named #{params[:ontology]}" unless ontology
     send_data ontology.to_turtle, type: "text/turtle", filename: "#{ontology.name}.ttl"

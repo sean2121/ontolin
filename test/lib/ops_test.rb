@@ -36,6 +36,33 @@ class OpsTest < Minitest::Test
     assert_includes Ontolin::Ops.to_json_changes(@p, changes)[1][:add], ':corporateNumber <http://www.w3.org/2000/01/rdf-schema#range> xsd:string .'.sub("<http://www.w3.org/2000/01/rdf-schema#range>", "rdfs:range")
   end
 
+  def test_a_new_term_under_an_existing_id_is_refused
+    changes, = Ontolin::Ops.plan(@p, [
+      op("add_class", subject: "Customer", text: "Client"),
+      op("add_concept", subject: "Customer", text: "Client"),
+      op("add_scheme", subject: "Customer", text: "Clients")
+    ])
+    changes.each do |change|
+      assert_match(/:Customer already exists/, change.warnings.join)
+      assert_empty change.add
+    end
+  end
+
+  def test_a_concept_without_an_id_is_numbered
+    changes, graph = Ontolin::Ops.plan(@p, [
+      op("add_scheme", text: "Regions"),
+      op("add_concept", target: "S0001", text: "East"),
+      op("add_concept", target: "S0001", text: "West"),
+      op("add_concept", target: "S0001")
+    ])
+    assert_equal %w[S0001 C0001 C0002], changes.first(3).map { |change| change.op["subject"] }
+    assert graph.has_statement?(RDF::Statement(@p.resolve("C0002"), Ontolin::SKOS.topConceptOf, @p.resolve("S0001")))
+    assert_match(/give an id or a label/, changes.last.warnings.join)
+    Ontolin::Ops.apply(@p, [op("add_concept", subject: "C0007", text: "North")])
+    changes, = Ontolin::Ops.plan(@p, [op("add_concept", text: "South")])
+    assert_equal "C0008", changes.first.op["subject"]
+  end
+
   def test_unknown_reference_warns
     changes, = Ontolin::Ops.plan(@p, [op("add_class", subject: "Vip", target: "Premium")])
     assert_equal [":Premium is not defined yet"], changes[0].warnings
@@ -112,6 +139,22 @@ class OpsTest < Minitest::Test
     d = Ontolin::Project.open(@dir, "d")
     disjoint = Ontolin::View.new(d).entity(d.resolve("Mild"))[:axioms][:disjoint_with].map { |tokens| tokens.map { |t| t[:id] } }
     assert_equal [[":Sweet"], [":Hot"], [":Medium"]], disjoint
+  end
+
+  def test_redo_makes_an_undone_edit_again_until_a_new_edit
+    Ontolin::Ops.apply(@p, [op("add_class", subject: "Vip", target: "Customer")])
+    Ontolin::Ops.apply(@p, [op("add_class", subject: "Guest", target: "Customer")])
+    @p.undo
+    @p.undo
+    refute @p.defined?(@p.resolve("Vip"))
+    @p.redo
+    assert @p.defined?(@p.resolve("Vip"))
+    refute @p.defined?(@p.resolve("Guest"))
+    @p.undo
+    refute @p.defined?(@p.resolve("Vip"))
+    @p.redo
+    Ontolin::Ops.apply(@p, [op("add_class", subject: "Other", target: "Customer")])
+    assert_raises(Ontolin::Error) { @p.redo }
   end
 
   def test_rename_moves_all_triples_and_undo_restores

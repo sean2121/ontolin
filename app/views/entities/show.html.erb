@@ -20,18 +20,19 @@
         </div>
         <p class="iri"><%= p.iri %></p>
       </div>
-      <% if p.thing? %>
-        <div class="toolbar"><button popovertarget="dlg-child">Subclass</button></div>
-      <% elsif p.vendored? %>
+      <%# New terms can be made from any term (also under a borrowed one: they are this project's own); only the project's own terms are renamed and deleted. %>
+      <% if p.child_name || !p.readonly? %>
         <div class="toolbar">
-          <% if p.class? || p.concept? %><button popovertarget="dlg-child"><%= p.class? ? "Subclass" : "Narrower" %></button><% end %>
-        </div>
-      <% elsif !p.builtin? %>
-        <div class="toolbar">
-          <% if p.class? || p.concept? %><button popovertarget="dlg-child"><%= p.class? ? "Subclass" : "Narrower" %></button><% end %>
-          <button popovertarget="dlg-rename">Rename</button>
-          <%= button_to "Delete", project_review_path(current_project), class: "danger",
-                params: { op: { action: "delete_entity", subject: p.id }, summary: "Delete #{p.label} and every triple that mentions it." } %>
+          <% if p.child_dialog %><button popovertarget="dlg-child"><%= p.child_name %></button><% end %>
+          <% if p.property_dialog %><button popovertarget="dlg-property">Property</button><% end %>
+          <% if p.individual_dialog %><button popovertarget="dlg-individual">Individual</button><% end %>
+          <% if p.constraint_dialog %><button popovertarget="dlg-constraint">Constraint</button><% end %>
+          <% if p.class_dialog %><button popovertarget="dlg-class">Class</button><% end %>
+          <% unless p.readonly? %>
+            <button popovertarget="dlg-rename">Rename</button>
+            <%= button_to "Delete", project_review_path(current_project), class: "danger",
+                  params: { op: { action: "delete_entity", subject: p.id }, summary: "Delete #{p.label} and every triple that mentions it." } %>
+          <% end %>
         </div>
       <% end %>
     </div>
@@ -41,6 +42,14 @@
       <p class="note">From <code><%= p.from %></code>, which is read-only. Ontologies in <code>vendor/</code> stay as they were borrowed.</p>
     <% elsif p.from %>
       <p class="note">In <code><%= p.from %></code>. Edits to this term are written there.</p>
+    <% end %>
+
+    <% if @issues.present? %>
+      <ul class="issues" aria-label="What the checks found">
+        <% @issues.each do |issue| %>
+          <li class="<%= issue.level %>"><span class="rule"><%= issue.rule %></span><%= link_terms(issue.message) %></li>
+        <% end %>
+      </ul>
     <% end %>
 
     <% if (graph = p.graph) %>
@@ -91,36 +100,82 @@
         <% if p.annotations.empty? %><p class="muted">No annotations.</p><% end %>
         <%# Each value is edited and removed on its own row, under the property it is stated with. %>
         <% edited = [] %>
-        <% icon = ->(d) { tag.svg(tag.path(d: d), viewBox: "0 0 16 16", width: 14, height: 14, aria: { hidden: true }) } %>
         <% p.annotations.each do |prop, name, terms| %>
           <% group.call(name, terms, title: prop) do |t|
                next term(t) if p.readonly?
                edited << [prop, t]
-               value = { subject: p.id, property: prop, text: t[:literal], lang: t[:lang] }
-               safe_join([term(t), tag.span(class: "row-tools") do
-                 safe_join([tag.button(icon.call("M11.3 2.6l2.1 2.1L5.2 12.9l-2.8.7.7-2.8z"), type: "button", class: "link", title: "Edit", aria: { label: "Edit" }, popovertarget: "dlg-annotation-#{edited.size}"),
-                            button_to(project_review_path(current_project), class: "link danger", title: "Remove", aria: { label: "Remove" },
-                                      params: { op: value.merge(action: "remove_annotation"), summary: "Remove this #{prop} from #{p.label}." }) { icon.call("M4 4l8 8M12 4l-8 8") }])
-               end])
+               value = { action: "remove_annotation", subject: p.id, property: prop, text: t[:literal], lang: t[:lang] }
+               row_with_tools(term(t), edit_button("dlg-annotation-#{edited.size}"), remove_button(value, "Remove this #{prop} from #{p.label}."))
              end %>
         <% end %>
       </section>
 
+      <%# The description is edited where it is read: Add states something more, each row takes its own statement back. %>
+      <%
+        editable = !p.readonly?
+        describable = editable && p.description_dialog
+        expressions = [] # [property, text] of the class expressions that have an edit dialog
+
+        removable = lambda do |content, op, summary|
+          editable ? row_with_tools(content, remove_button(op, summary)) : content
+        end
+
+        # A class expression with its tools: Edit opens a dialog on its text, Remove proposes taking it back.
+        expression_row = lambda do |tokens, property, action|
+          next expr(tokens) unless editable && p.editable_expression?(tokens)
+          text = Ontolin::Manchester.text(tokens)
+          expressions << [property, text]
+          row_with_tools(expr(tokens), edit_button("dlg-expression-#{expressions.size}"),
+                         remove_button({ action: action, subject: p.id, text: text }, "Remove “#{text}” from the description of #{p.label}."))
+        end
+      %>
       <section class="panel">
-        <h2>Description</h2>
+        <h2>Description<% if describable %><button class="link panel-add" popovertarget="dlg-describe">Add</button><% end %></h2>
         <% if p.class? && !p.thing? %>
-          <% group.call("Equivalent to", p.axioms[:equivalent_to]) { |tokens| expr(tokens) } %>
-          <% group.call("SubClass of", p.subclass_of) { |tokens| expr(tokens) } %>
-          <% group.call("Disjoint with", p.axioms[:disjoint_with]) { |tokens| expr(tokens) } %>
+          <% group.call("Equivalent to", p.axioms[:equivalent_to]) { |tokens| expression_row.call(tokens, "owl:equivalentClass", "remove_equivalent_class") } %>
+          <% group.call("SubClass of", p.subclass_of) { |tokens| expression_row.call(tokens, "rdfs:subClassOf", "remove_subclass_of") } %>
+          <% group.call("Disjoint with", p.axioms[:disjoint_with]) do |tokens|
+               text = Ontolin::Manchester.text(tokens)
+               removable.call(expr(tokens), { action: "remove_disjoint_with", subject: p.id, text: text }, "#{p.label} and #{text} may share members again.")
+             end %>
+        <% end %>
+        <% group.call("Constraints", p.constraints, title: "What the data must look like (SHACL)") do |constraint|
+             words = [ref(constraint[:p]), tag.span(constraint[:cardinality], class: "num"), (ref(constraint[:type]) if constraint[:type])]
+             removable.call(tag.span(safe_join(words.compact, " "), class: "expr"),
+                            { action: "remove_constraint", subject: p.id, property: constraint[:p][:id] }, "Remove the constraint on #{constraint[:p][:label]} from #{p.label}.")
+           end %>
+        <% if p.concept? %>
+          <% group.call("Broader", parents, title: "skos:broader") do |n|
+               removable.call(ref(n), { action: "remove_broader", subject: p.id, target: n[:id] }, "#{n[:label]} is no longer broader than #{p.label}.")
+             end %>
+          <% group.call("Narrower", children, title: "skos:narrower") do |n|
+               removable.call(ref(n), { action: "remove_broader", subject: n[:id], target: p.id }, "#{p.label} is no longer broader than #{n[:label]}.")
+             end %>
+          <% group.call("Top concept of", p.top_concept_of, title: "skos:topConceptOf") do |n|
+               removable.call(ref(n), { action: "remove_top_concept", subject: p.id, target: n[:id] }, "#{p.label} is no longer a top concept of #{n[:label]}.")
+             end %>
         <% end %>
         <% if p.concept? %>
-          <% group.call("Broader", parents, title: "skos:broader") { |n| ref(n) } %>
-          <% group.call("Narrower", children, title: "skos:narrower") { |n| ref(n) } %>
+          <% group.call("Meaning of", p.meaning_of, title: "Classes, properties and individuals that point here with dcterms:subject") do |n|
+               removable.call(ref(n), { action: "unlink_concept", subject: n[:id], target: p.id }, "#{n[:label]} no longer points at #{p.label} as its meaning.")
+             end %>
+        <% end %>
+        <% if p.scheme? %>
+          <% group.call("Top concepts", p.top_concepts, title: "skos:hasTopConcept") do |n|
+               removable.call(ref(n), { action: "remove_top_concept", subject: n[:id], target: p.id }, "#{n[:label]} is no longer a top concept of #{p.label}.")
+             end %>
+        <% end %>
+        <% if p.property? %>
+          <% group.call("Inverse of", p.inverse_of, title: "owl:inverseOf") do |n|
+               removable.call(ref(n), { action: "remove_inverse_of", subject: p.id, target: n[:id] }, "#{p.label} and #{n[:label]} are no longer inverses.")
+             end %>
         <% end %>
         <% if p.builtin? %>
           <% group.call(p.thing? ? "Top-level classes" : "Top-level properties", children) { |n| ref(n) } %>
         <% end %>
-        <% p.relations.each { |prop, name, terms| group.call(name, terms, title: prop) { |t| term(t) } } %>
+        <% p.relations.each do |prop, name, terms| %>
+          <% group.call(name, terms, title: prop) { |t| removable.call(term(t), p.removal(prop, t), "Remove this #{prop} from #{p.label}.") } %>
+        <% end %>
         <% p.incoming.each { |prop, name, terms| group.call(name, terms, title: prop) { |t| term(t) } } %>
         <% p.referenced_by.each { |prop, nodes| group.call("Referenced by (#{prop.delete_prefix(":")})", nodes, title: "Terms that point here through #{prop}") { |n| ref(n) } } %>
         <% if p.description_empty? %><p class="muted">Nothing stated yet.</p><% end %>
@@ -139,19 +194,27 @@
           fields: [{ name: "op[target]", label: "New id", value: p.id.delete_prefix(":"), required: true }] %>
     <%= render "shared/dialog", id: "dlg-annotation", title: "Add annotation", url: project_review_path(current_project), hidden: subject.merge("op[action]" => "add_annotation"),
           fields: [{ name: "op[property]", label: "Property", options: EntityPage::ANNOTATION_PROPS, value: p.concept? ? "skos:prefLabel" : "rdfs:label" },
-                   { name: "op[text]", label: "Value", multiline: true, required: true }, lang.call(p.lang)] %>
+                   { name: "op[text]", label: "Value", multiline: true, required: true }, lang.call(p.lang)],
+          note: "For skos:altLabel (synonyms), write one per line." %>
     <% edited.each.with_index(1) do |(prop, t), i| %>
       <%= render "shared/dialog", id: "dlg-annotation-#{i}", title: "Edit #{prop}", url: project_review_path(current_project),
             hidden: subject.merge("op[action]" => "replace_annotation", "op[property]" => prop, "op[old_text]" => t[:literal], "op[old_lang]" => t[:lang]),
             fields: [{ name: "op[text]", label: "Value", value: t[:literal], multiline: long.include?(prop) || t[:literal].include?("\n"), required: true }, lang.call(t[:lang])] %>
     <% end %>
   <% end %>
-  <% if p.class? || p.concept? %>
-    <%= render "shared/dialog", id: "dlg-child", url: project_review_path(current_project),
-          title: p.class? ? "New subclass of #{p.label}" : "New narrower concept under #{p.label}",
-          hidden: { "op[action]" => p.class? ? "add_class" : "add_concept", "op[target]" => p.id },
-          fields: [{ name: "op[subject]", label: "Id", placeholder: "UpperCamelCase", required: true },
-                   { name: "op[text]", label: "Label" }, { name: "op[lang]", label: "Language", value: p.lang, short: true }] %>
+  <%# The dialogs that make a new term from this one, and the one that adds to its description. %>
+  <%
+    dialogs = { "dlg-child" => p.child_dialog, "dlg-property" => p.property_dialog, "dlg-individual" => p.individual_dialog,
+                "dlg-constraint" => p.constraint_dialog, "dlg-class" => p.class_dialog, "dlg-describe" => (p.description_dialog if describable) }
+  %>
+  <% dialogs.compact.each do |dialog_id, dialog| %>
+    <%= render "shared/dialog", id: dialog_id, title: dialog[:title], url: project_review_path(current_project),
+          hidden: dialog[:hidden], fields: dialog[:fields], note: dialog[:note] %>
+  <% end %>
+  <% expressions.each.with_index(1) do |(property, text), i| %>
+    <%= render "shared/dialog", id: "dlg-expression-#{i}", title: "Edit class expression", url: project_review_path(current_project),
+          hidden: subject.merge("op[action]" => "replace_class_expression", "op[property]" => property, "op[old_text]" => text),
+          fields: [{ name: "op[text]", label: "Class or class expression", value: text, required: true }], note: EntityPage::EXPRESSION_NOTE %>
   <% end %>
   <% if p.property? && !p.readonly? %>
     <%= render "shared/dialog", id: "dlg-domain", title: "Set domain", url: project_review_path(current_project), hidden: subject.merge("op[action]" => "set_domain"),

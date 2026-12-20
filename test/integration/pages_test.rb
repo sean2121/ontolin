@@ -116,6 +116,8 @@ class PagesTest < ActionDispatch::IntegrationTest
     get project_entity_path("o", ":Both")
     assert_select "h1", "Preferred"
     assert_select "#dlg-preferences select[name='props[0]'] option[selected]", "skos:prefLabel"
+    assert_equal %w[Display Assistant Appearance], css_select("#dlg-preferences .prefs-tab").map { |tab| tab.text.strip }
+    assert_select "#dlg-preferences .prefs[data-section]", 3
     patch display_project_path("o"), params: { mode: "label", props: { "0" => "rdfs:label", "1" => "skos:prefLabel", "2" => "" } }
     get project_entity_path("o", ":Both")
     assert_select "h1", "Plain"
@@ -253,6 +255,37 @@ class PagesTest < ActionDispatch::IntegrationTest
     assert_select "turbo-frame##{frame['id']} .row .name", "Customer"
   end
 
+  test "a row of the class and concept trees offers a new term under it" do
+    get project_path("sample")
+    assert_select "#dlg-tree-add input[name='op[target]']"
+    get project_tree_path("sample", "classes"), headers: { "Turbo-Frame" => "tree-classes" }
+    assert_select ".row[data-id=':Party'] .row-add[data-outline-op-param=add_class][data-outline-under-param=':Party']"
+    assert_select ".row[data-id=':Party'] .row-add[title=?]", "New subclass of Party"
+    get project_tree_path("sample", "object_properties"), headers: { "Turbo-Frame" => "tree-object_properties" }
+    assert_select ".row-add", 0
+    assert_select ".tree-add", 0
+    get project_tree_path("sample", "concepts"), headers: { "Turbo-Frame" => "tree-concepts" }
+    assert_select ".tree-add[data-outline-op-param=add_scheme]", "+ New concept scheme"
+  end
+
+  test "a field that names a term is completed from the search" do
+    get project_entity_path("sample", ":Revenue")
+    assert_select "#dlg-describe input[name='op[target]'][data-controller=complete][data-complete-kinds-value=?]", %w[concept scheme].to_json
+    assert_select "#dlg-describe input[data-complete-url-value=?]", project_search_path("sample", format: :json)
+    get project_search_path("sample", format: :json, q: "net")
+    hit = response.parsed_body.find { |term| term["id"] == ":NetRevenue" }
+    assert_equal({ "id" => ":NetRevenue", "label" => "Net revenue", "kinds" => ["concept"] }, hit)
+  end
+
+  test "the top bar has the menus of an editor" do
+    get project_path("sample")
+    assert_equal %w[File Edit View Tools], css_select(".menubar summary").map { |summary| summary.text.strip }
+    assert_select ".menu-items form[action=?] button", undo_project_changes_path("sample"), "Undo"
+    assert_select ".menu-items form[action=?] button", redo_project_changes_path("sample"), "Redo"
+    assert_select ".menu-items .menu-item.checked", "Show names"
+    assert_select ".menu-items [popovertarget=dlg-preferences]"
+  end
+
   test "search lists matching terms" do
     get project_search_path("sample", q: "revenue")
     assert_equal ["Revenue", "NetRevenue"].sort, css_select("#hits .row .name").map(&:text).sort
@@ -274,6 +307,13 @@ class PagesTest < ActionDispatch::IntegrationTest
     assert_redirected_to project_path("sample") # the term it was showing no longer exists
     get project_path("sample")
     assert_select ".tab", text: /Classes\s*3/
+
+    post redo_project_changes_path("sample"), headers: { "Referer" => project_url("sample") }
+    get project_entity_path("sample", ":Supplier")
+    assert_select "h1", "Supplier"
+    post redo_project_changes_path("sample"), as: :turbo_stream
+    assert_response :unprocessable_entity
+    assert_match(/nothing to redo/, response.body)
   end
 
   test "applying nothing is refused" do

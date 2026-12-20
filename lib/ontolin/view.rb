@@ -215,7 +215,43 @@ module Ontolin
         n.merge(children: kids.sort_by { |k| k[:label].downcase })
       end
       nodes = roots.map { |r| build.call(r, []) }.sort_by { |n| n[:label].downcase }
+      nodes = under_schemes(nodes) { |concept| build.call(concept, []) } if kind == "concept"
       TOPS[kind] ? [top_root(kind, nodes)] : nodes
+    end
+
+    # The concept tree starts at the concept schemes: each lists its top concepts, with their narrower
+    # concepts below. Concepts that are in no scheme stay at the top, after the schemes.
+    # roots: the nodes of the concepts that have no broader concept; the block builds the node of any other concept.
+    def under_schemes(roots)
+      schemes = subjects_of("scheme")
+      return roots if schemes.empty?
+      root_nodes = roots.to_h { |n| [n[:iri], n] }
+      listed = Set.new
+      scheme_nodes = schemes.map do |scheme|
+        tops = top_concepts(scheme, root_nodes)
+        listed.merge(tops.map(&:to_s))
+        children = tops.map { |concept| root_nodes[concept.to_s] || yield(concept) }
+        node(scheme).merge(scheme: true, children: children.sort_by { |n| n[:label].downcase })
+      end
+      scheme_nodes.sort_by { |n| n[:label].downcase } + roots.reject { |n| listed.include?(n[:iri]) }
+    end
+
+    # The concepts listed directly under a scheme: its stated top concepts, and the concepts of the scheme
+    # that have no broader concept (many vocabularies state skos:inScheme only).
+    def top_concepts(scheme, root_nodes)
+      stated = @g.query({ subject: scheme, predicate: SKOS.hasTopConcept }).map(&:object) +
+               @g.query({ predicate: SKOS.topConceptOf, object: scheme }).map(&:subject)
+      members = @g.query({ predicate: SKOS.inScheme, object: scheme }).map(&:subject)
+      unparented = members.select { |concept| root_nodes.key?(concept.to_s) }
+      (stated + unparented).select(&:uri?).uniq
+    end
+
+    # The scheme a concept without broader concepts is listed under in the tree, if any.
+    def scheme_above(concept)
+      schemes = @g.query({ subject: concept, predicate: SKOS.topConceptOf }).map(&:object) +
+                @g.query({ predicate: SKOS.hasTopConcept, object: concept }).map(&:subject) +
+                @g.query({ subject: concept, predicate: SKOS.inScheme }).map(&:object)
+      schemes.find { |scheme| scheme.uri? && @g.has_statement?(RDF::Statement(scheme, RDF.type, SKOS.ConceptScheme)) }
     end
 
     # Like Protégé, class and property trees hang under owl:Thing / owl:topObjectProperty /
@@ -264,7 +300,15 @@ module Ontolin
       chain.unshift(top_node(TOPS[top_kind])) if top_kind && chain.first&.dig(:iri) != TOPS[top_kind].to_s
       subs = k.include?("class") ? class_parents.select { |_, ps| ps.include?(uri) }.keys.map { |c| node(c) }.sort_by { |n| n[:label].downcase } : nil
       parents = k.include?("class") ? class_parents.fetch(uri, []).map { |c| node(c) } : nil
-      node(uri).merge(kinds: k, out: out, in: inc, path: chain, props: class_props(uri), axioms: axioms(uri), parents: parents, subclasses: subs, links: links_of(uri))
+      node(uri).merge(kinds: k, out: out, in: inc, path: chain, props: class_props(uri), axioms: axioms(uri), parents: parents, subclasses: subs,
+                      links: links_of(uri), constraints: constraints(uri))
+    end
+
+    # What the SHACL shapes of a class ask of its members: { p: the property, cardinality: "1..1", type: datatype or class }.
+    def constraints(uri)
+      Shapes.new(@g).constraints_of(uri).map do |constraint|
+        { p: node(constraint.path), cardinality: constraint.cardinality, type: constraint.type && node(constraint.type) }
+      end
     end
 
     # Predicates that say how terms are arranged or typed rather than how two terms relate.
@@ -395,6 +439,8 @@ module Ontolin
         chain.unshift(pa)
         cur = pa
       end
+      scheme = scheme_above(chain.first || uri)
+      chain.unshift(scheme) if scheme
       chain.map { |u| node(u) }
     end
 
@@ -423,14 +469,21 @@ module Ontolin
       hits.map { |s| node(s).merge(kinds: kinds(s)) }
     end
 
+    # A class expression (a blank node) is listed in Manchester syntax, as the ops take it.
+    def listing_object(term)
+      return term.inspect_literal if term.literal?
+      return @p.compact(term) if term.uri?
+      @manchester ||= Manchester.new(@g, ->(uri) { { id: @p.compact(uri) } })
+      Manchester.text(@manchester.render(term))
+    end
+
     def listing
       by_subject = @g.statements.select { |st| st.subject.uri? }.group_by(&:subject)
       by_subject.keys.sort_by(&:to_s).map do |s|
         parts = [@p.compact(s), "(#{kinds(s).join(',').then { |k| k.empty? ? 'other' : k }})"]
         by_subject[s].each do |st|
           next if st.predicate == RDF.type && KIND_TYPES.values.flatten.include?(st.object)
-          obj = st.object.literal? ? st.object.inspect_literal : @p.compact(st.object)
-          parts << "#{@p.compact(st.predicate)} #{obj}"
+          parts << "#{@p.compact(st.predicate)} #{listing_object(st.object)}"
         end
         parts.join(" | ")
       end.join("\n")

@@ -2,5 +2,12 @@
   <ul class="<%= "tree" if @depth.zero? %>">
     <% if @nodes.empty? %><li class="muted pad">No <%= @tab[:name] %> yet. Describe some below.</li><% end %>
     <%= render partial: "trees/node", collection: @nodes, as: :n, locals: { tab: @tab, depth: @depth } %>
+    <%# A vocabulary starts with a scheme, so the concept tree always offers a new one. %>
+    <% if @depth.zero? && @tab[:key] == "concepts" %>
+      <li>
+        <%= tag.button "+ New concept scheme", type: "button", class: "link tree-add",
+              data: { action: "outline#add", outline_op_param: "add_scheme", outline_under_param: "", outline_title_param: "New concept scheme", outline_hint_param: Outline::NUMBERED_HINT } %>
+      </li>
+    <% end %>
   </ul>
 <% end %>

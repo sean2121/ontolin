@@ -7,6 +7,7 @@ module Ontolin
   class Error < StandardError; end
 
   SKOS = RDF::Vocabulary.new("http://www.w3.org/2004/02/skos/core#")
+  SH = RDF::Vocabulary.new("http://www.w3.org/ns/shacl#")
   OWL = RDF::OWL
   RDFS = RDF::RDFS
   XSD = RDF::XSD
@@ -17,6 +18,7 @@ module Ontolin
     owl: "http://www.w3.org/2002/07/owl#",
     xsd: "http://www.w3.org/2001/XMLSchema#",
     skos: "http://www.w3.org/2004/02/skos/core#",
+    sh: "http://www.w3.org/ns/shacl#",
     dcterms: "http://purl.org/dc/terms/"
   }.freeze
 
@@ -181,7 +183,12 @@ module Ontolin
     end
 
     def to_turtle
-      graph = RDF::Repository.new.insert(*store.query([@iri]))
+      # One table of blank nodes for the whole read: without it every mention of a blank node is a node
+      # of its own, and the file loses its restrictions and lists.
+      statements = store.query([@iri], nil, nil, nil, {}).map { |statement| as_owl_writes(statement) }
+      # The writer leaves the prefixes out of a file without statements; an empty ontology keeps its namespace.
+      return "@prefix : <#{base}> .\n" if statements.empty?
+      graph = RDF::Repository.new.insert(*statements)
       namespaces = Set.new
       graph.each_term { |t| namespaces << t.to_s[/\A.*[#\/]/] if t.uri? }
       used = @shared_prefixes.reject { |k, v| @prefixes.value?(v) || k == :"" }.merge(@prefixes).select { |k, v|
@@ -200,6 +207,16 @@ module Ontolin
     end
 
     private
+
+    CARDINALITIES = %w[cardinality minCardinality maxCardinality qualifiedCardinality minQualifiedCardinality maxQualifiedCardinality]
+                    .map { |name| RDF::URI("#{OWL}#{name}") }.freeze
+
+    # Oxigraph keeps every whole number as xsd:integer; OWL 2 writes a cardinality as xsd:nonNegativeInteger.
+    def as_owl_writes(statement)
+      return statement unless CARDINALITIES.include?(statement.predicate) && statement.object.literal?
+      number = RDF::Literal.new(statement.object.to_s, datatype: XSD.nonNegativeInteger)
+      RDF::Statement(statement.subject, statement.predicate, number)
+    end
 
     def file_stamp
       "#{File.mtime(@path).to_r}-#{File.size(@path)}"

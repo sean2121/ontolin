@@ -16,6 +16,8 @@
           <%= check_box_tag "ops[]", c[:op].to_json, ok, id: nil, disabled: !ok %>
           <span class="action"><%= c[:op]["action"].to_s.tr("_", " ") %></span>
           <code><%= c[:op]["subject"] || c[:op]["target"] %></code>
+          <%# Where the change is written: a project has several files. %>
+          <% if ok %><span class="change-file" title="The file this change is written to"><%= c[:files].join(", ") %></span><% end %>
         </label>
         <% if ok %>
           <pre class="diff"><% c[:remove].each do |line| %><span class="rem"><%= line %></span><% end %><% c[:add].each do |line| %><span class="add"><%= line %></span><% end %></pre>

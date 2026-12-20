@@ -5,7 +5,9 @@
     properties = %w[object_properties data_properties annotation_properties].sum { |k| @outline.count(k) }
     stats = [["Classes", @outline.count("classes"), "class"], ["Concepts", @outline.count("concepts"), "concept"],
              ["Properties", properties, "property"], ["Individuals", @outline.count("individuals"), "individual"]]
-    groups = [["Top-level classes", top.call("classes"), "class"], ["Top concepts", @outline.roots("concepts"), "concept"],
+    schemes = @outline.schemes
+    groups = [["Top-level classes", top.call("classes"), "class"],
+              [schemes.any? ? "Concepts in no scheme" : "Top concepts", @outline.concepts_outside_schemes, "concept"],
               ["Top-level object properties", top.call("object_properties"), "property"]]
   %>
   <article class="overview">
@@ -17,6 +19,17 @@
         <div class="stat"><span class="stat-n"><%= n %></span><span class="stat-l"><%= dot(kind) %><%= label %></span></div>
       <% end %>
     </div>
+    <%# A taxonomy starts with a scheme: its top concepts and their narrower concepts are added from its page. %>
+    <section class="panel">
+      <h2>Concept schemes<button class="link panel-add" popovertarget="dlg-scheme">Add</button></h2>
+      <% if schemes.empty? %><p class="muted">No concept scheme yet. A scheme is one taxonomy: add one, then its top concepts.</p><% end %>
+      <div class="chips">
+        <% schemes.each do |n| %><%= link_to e_path(n[:id]), class: "chip" do %><%= dot("scheme") %><%= n[:label] %><span class="muted"><%= n[:n] %></span><% end %><% end %>
+      </div>
+    </section>
+    <%= render "shared/dialog", id: "dlg-scheme", title: "New concept scheme", url: project_review_path(current_project), hidden: { "op[action]" => "add_scheme" },
+          fields: [{ name: "op[subject]", label: "Id", placeholder: Outline::NUMBERED_HINT },
+                   { name: "op[text]", label: "Label" }, { name: "op[lang]", label: "Language", value: ui_lang, short: true }] %>
     <%# The files of the project: ontologies/ are edited here, vendor/ are borrowed and read-only. %>
     <% main = current_project.main; missing = current_project.missing_imports %>
     <section class="panel includes">

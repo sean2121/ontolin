@@ -2,23 +2,40 @@
 class EntityPage
   OUT_NAMES = {
     "rdf:type" => "Type", "rdfs:subClassOf" => "Parent classes", "skos:broader" => "Broader", "skos:related" => "Related",
-    "skos:exactMatch" => "Exact match", "skos:closeMatch" => "Close match", "skos:inScheme" => "In scheme"
+    "skos:exactMatch" => "Exact match", "skos:closeMatch" => "Close match", "skos:inScheme" => "In scheme",
+    "dcterms:subject" => "Concept"
   }.freeze
   IN_NAMES = {
     "rdf:type" => "Instances", "rdfs:range" => "Range of", "schema:rangeIncludes" => "Range of",
-    "skos:related" => "Related", "skos:member" => "Member of"
+    "skos:related" => "Related", "skos:member" => "Member of", "skos:inScheme" => "Concepts in this scheme"
   }.freeze
   # Literal-valued properties listed under Annotations, in this order.
   ANNOTATION_PROPS = %w[rdfs:label skos:prefLabel skos:altLabel skos:definition rdfs:comment dcterms:description skos:scopeNote].freeze
-  SHOWN_ELSEWHERE_OUT = (ANNOTATION_PROPS + %w[skos:narrower owl:equivalentClass owl:disjointWith rdfs:subClassOf skos:broader]).freeze
+  # Stated from either side, and listed once in a group of their own.
+  TWO_SIDED = %w[owl:inverseOf skos:topConceptOf skos:hasTopConcept].freeze
+  SHOWN_ELSEWHERE_OUT = (ANNOTATION_PROPS + TWO_SIDED + %w[skos:narrower owl:equivalentClass owl:disjointWith rdfs:subClassOf skos:broader]).freeze
   # "Disjoint with" and "Equivalent to" already list both directions.
-  SHOWN_ELSEWHERE_IN = %w[rdfs:subClassOf skos:broader skos:narrower owl:disjointWith owl:equivalentClass].freeze
+  SHOWN_ELSEWHERE_IN = (TWO_SIDED + %w[rdfs:subClassOf skos:broader skos:narrower owl:disjointWith owl:equivalentClass]).freeze
+  # The ops that take a relation back together with what the other side states. Any other value is
+  # removed as the one statement it is.
+  REMOVE_ACTIONS = { "skos:related" => "remove_related", "skos:inScheme" => "remove_in_scheme", "dcterms:subject" => "unlink_concept" }.freeze
+  # What the "Add" dialog of a description offers: [name, action], by kind of term.
+  CLASS_ADDITIONS = [["SubClass of", "add_subclass_of"], ["Equivalent to", "add_equivalent_class"], ["Disjoint with", "add_disjoint_with"]].freeze
+  CONCEPT_ADDITIONS = [["Broader", "add_broader"], ["Related", "add_related"], ["In scheme", "add_in_scheme"], ["Top concept of", "add_top_concept"],
+                       ["Exact match", "add_exact_match"], ["Close match", "add_close_match"],
+                       ["Meaning of (class or property)", "link_concept"]].freeze
+  CARDINALITIES = [["exactly 1 (1..1)", "1..1"], ["at most 1 (0..1)", "0..1"], ["at least 1 (1..*)", "1..*"], ["any number (0..*)", "0..*"]].freeze
+  PROPERTY_KINDS = %w[object_property datatype_property property].freeze
+  NEW_PROPERTIES = [["Object property (to another class)", "add_object_property"], ["Data property (a value)", "add_datatype_property"]].freeze
   BUILTIN_TYPES = %w[owl:Class rdfs:Class skos:Concept owl:ObjectProperty owl:DatatypeProperty owl:NamedIndividual].freeze
   BUILTIN_TEXT = {
     "owl:Thing" => "The class of all individuals. Every class is a subclass of owl:Thing.",
     "owl:topObjectProperty" => "The object property that relates every pair of individuals. Every object property is a subproperty of it.",
     "owl:topDataProperty" => "The data property that relates every individual to every literal. Every data property is a subproperty of it."
   }.freeze
+
+  EXPRESSION_NOTE = "Manchester syntax: hasTopping some CheeseTopping · hasTopping only (A or B) · Pizza and (hasTopping min 2 CheeseTopping) · " \
+                    "not A · hasOrigin value Italy. Terms are written by id.".freeze
 
   # Lists up to this length start open; longer ones start closed.
   OPEN_UP_TO = 10
@@ -78,8 +95,17 @@ class EntityPage
     kinds.include?("concept")
   end
 
+  def scheme?
+    kinds.include?("scheme")
+  end
+
   def property?
     kinds.any? { |k| k.end_with?("property") }
+  end
+
+  # Only object properties have inverses.
+  def object_property?
+    kinds.include?("object_property")
   end
 
   def builtin?
@@ -112,6 +138,7 @@ class EntityPage
 
   def children
     return e[:subclasses] || [] if builtin?
+    return top_concepts if scheme? && !concept?
     return e[:subclasses] || nodes_in("rdfs:subClassOf") if class?
     nodes_in("skos:broader") + nodes_out("skos:narrower")
   end
@@ -142,12 +169,131 @@ class EntityPage
     nodes_where { |p| range?(p) }
   end
 
+  # The properties stated as inverses of this one, by either of the two.
+  def inverse_of
+    (nodes_out("owl:inverseOf") + nodes_in("owl:inverseOf")).uniq { |n| n[:id] }
+  end
+
+  # The schemes this concept is a top concept of, whichever side states it.
+  def top_concept_of
+    (nodes_out("skos:topConceptOf") + nodes_in("skos:hasTopConcept")).uniq { |n| n[:id] }
+  end
+
+  # The top concepts of this scheme, whichever side states it.
+  def top_concepts
+    (nodes_out("skos:hasTopConcept") + nodes_in("skos:topConceptOf")).uniq { |n| n[:id] }
+  end
+
+  # What the toolbar button for a new term under this one says; nil when there is no such button.
+  def child_name
+    return "Subclass" if class?
+    return "Narrower concept" if concept?
+    return "Top concept" if scheme?
+    return nil unless new_property_action
+    builtin? ? "Property" : "Subproperty"
+  end
+
+  # The dialogs that make a new term from this one, each { title:, hidden:, fields: }; nil when the term has none.
+
+  # A new term under this one: a subclass, a narrower concept, a top concept of a scheme, a subproperty.
+  def child_dialog
+    return nil unless child_name
+    if new_property_action
+      title = builtin? ? "New #{kind_name(kinds.first)}" : "New subproperty of #{label}"
+      fields = new_term_fields("lowerCamelCase") + [{ name: "op[domain]", label: "Domain (class)", complete: %w[class] }, range_field]
+      return { title: title, hidden: { "op[action]" => new_property_action, "op[target]" => id }, fields: fields }
+    end
+    action = class? ? "add_class" : "add_concept"
+    { title: "New #{child_name.downcase} of #{label}", hidden: { "op[action]" => action, "op[target]" => id },
+      fields: class? ? new_term_fields("UpperCamelCase") : numbered_term_fields }
+  end
+
+  # A new property of this class: the class is its domain.
+  def property_dialog
+    return nil unless class? && !thing?
+    fields = [{ name: "op[action]", label: "Kind", options: NEW_PROPERTIES }] + new_term_fields("lowerCamelCase") + [range_field]
+    { title: "New property of #{label}", hidden: { "op[domain]" => id }, fields: fields }
+  end
+
+  # A new individual of this class.
+  def individual_dialog
+    return nil unless class? && !thing?
+    { title: "New individual of #{label}", hidden: { "op[action]" => "add_individual", "op[target]" => id }, fields: new_term_fields("UpperCamelCase") }
+  end
+
+  # What the data of this class must look like (SHACL): how many values a property has, and what they are.
+  def constraint_dialog
+    return nil unless class? && !thing?
+    { title: "Constraint on the data of #{label}", hidden: { "op[subject]" => id, "op[action]" => "set_constraint" },
+      fields: [{ name: "op[property]", label: "Property (id)", placeholder: "orderDate", required: true, complete: PROPERTY_KINDS },
+               { name: "op[text]", label: "How many values", options: CARDINALITIES },
+               { name: "op[range]", label: "Values are (datatype such as xsd:date, or a class)", complete: %w[class] }],
+      note: "Checked against the individuals of #{label} and of its subclasses; what breaks it is listed under Check. " \
+            "A constraint on the same property is replaced." }
+  end
+
+  # The constraints the SHACL shapes of this class state: [{ p:, cardinality:, type: }].
+  def constraints
+    e[:constraints] || []
+  end
+
+  # A class that stands for this concept in the model: it gets the concept's labels and points back at it.
+  def class_dialog
+    return nil unless concept?
+    { title: "New class for #{label}", hidden: { "op[action]" => "add_class_for_concept", "op[target]" => id },
+      fields: [{ name: "op[subject]", label: "Class id (its own, not the concept's)", placeholder: "UpperCamelCase", required: true }],
+      note: "The class gets the labels of the concept and points at it; the definition stays with the concept. " \
+            "It is placed under the classes of the broader concepts, when they have one." }
+  end
+
+  # The classes, properties and individuals that point at this concept as what they mean.
+  def meaning_of
+    nodes_in("dcterms:subject")
+  end
+
+  # The "Add" dialog of the description: its title, hidden fields, fields and note. Nil for terms that have none.
+  def description_dialog
+    subject = { "op[subject]" => id }
+    if class? && !thing?
+      { title: "Add to the description of #{label}", hidden: subject, note: EXPRESSION_NOTE,
+        fields: [{ name: "op[action]", label: "Statement", options: CLASS_ADDITIONS },
+                 { name: "op[text]", label: "Class or class expression", placeholder: "hasTopping some CheeseTopping", required: true }] }
+    elsif concept?
+      { title: "Add to the description of #{label}", hidden: subject,
+        fields: [{ name: "op[action]", label: "Statement", options: CONCEPT_ADDITIONS },
+                 { name: "op[target]", label: "Concept or scheme (id or IRI)", required: true, complete: %w[concept scheme] }] }
+    elsif scheme?
+      { title: "Add a top concept to #{label}", hidden: { "op[action]" => "add_top_concept", "op[target]" => id },
+        fields: [{ name: "op[subject]", label: "Concept (id)", required: true, complete: %w[concept] }] }
+    elsif object_property?
+      { title: "Add an inverse of #{label}", hidden: subject.merge("op[action]" => "add_inverse_of"),
+        fields: [{ name: "op[target]", label: "Property (id)", placeholder: "isToppingOf", required: true, complete: %w[object_property] }] }
+    end
+  end
+
+  # Expressions that Ontolin can show but not read back (datatype facets) have no edit and remove buttons.
+  def editable_expression?(tokens)
+    tokens.none? { |token| token[:text].to_s.include?("unsupported") }
+  end
+
+  # The op that takes one value of a relation back; nil for a value that cannot be named (a blank node).
+  def removal(property, value)
+    if value.key?(:literal)
+      { action: "remove_property_value", subject: id, property: property, text: value[:literal], lang: value[:lang] }
+    elsif REMOVE_ACTIONS.key?(property)
+      { action: REMOVE_ACTIONS[property], subject: id, target: value[:id] }
+    elsif node?(value)
+      { action: "remove_property_value", subject: id, property: property, target: value[:id] }
+    end
+  end
+
   def axioms
     e[:axioms] || { equivalent_to: [], subclass_of: [], disjoint_with: [] }
   end
 
   def description_empty?
     axioms.values.all?(&:empty?) && relations.empty? && incoming.empty? && referenced_by.empty? && !builtin? &&
+      inverse_of.empty? && top_concepts.empty? && top_concept_of.empty? && meaning_of.empty? && constraints.empty? &&
       !(concept? && (parents.any? || children.any?))
   end
 
@@ -169,7 +315,7 @@ class EntityPage
     # skos:related is usually stated in both directions: do not list the same term twice.
     related = nodes_out("skos:related").map { |n| n[:id] }
     rows = e[:in].reject do |r|
-      SHOWN_ELSEWHERE_IN.include?(r[:p]) || domain?(r[:p]) || !node?(r[:s]) || (r[:p] == "skos:related" && related.include?(r[:s][:id]))
+      SHOWN_ELSEWHERE_IN.include?(r[:p]) || (concept? && r[:p] == "dcterms:subject") || domain?(r[:p]) || !node?(r[:s]) || (r[:p] == "skos:related" && related.include?(r[:s][:id]))
     end
     rows.group_by { |r| r[:p] }.map { |p, rs| [p, IN_NAMES[p] || p, rs.map { |r| r[:s] }] }
   end
@@ -183,6 +329,29 @@ class EntityPage
   end
 
   private
+
+  # The op that makes a property like this one; nil for terms that are not object or data properties.
+  def new_property_action
+    return "add_object_property" if object_property?
+    "add_datatype_property" if kinds.include?("datatype_property")
+  end
+
+  # The fields of a new concept: the id may be left empty, and is then a number.
+  def numbered_term_fields
+    fields = new_term_fields(Outline::NUMBERED_HINT)
+    fields.first[:required] = false
+    fields
+  end
+
+  def new_term_fields(placeholder)
+    [{ name: "op[subject]", label: "Id", placeholder: placeholder, required: true },
+     { name: "op[text]", label: "Label" },
+     { name: "op[lang]", label: "Language", value: lang, short: true }]
+  end
+
+  def range_field
+    { name: "op[range]", label: "Range (class, or datatype such as xsd:date)", placeholder: "xsd:string", complete: %w[class] }
+  end
 
   def node?(term)
     term.key?(:id)

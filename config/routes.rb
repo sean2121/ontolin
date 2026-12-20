@@ -7,6 +7,7 @@ Rails.application.routes.draw do
   resources :projects, only: %i[index show create] do
     member do
       post :import
+      post :ontology, action: :add_ontology # a new, empty ontology of the project
       get :export
       patch :display # show terms by name or by label
       patch :work_in # work in one ontology of the project, or in all
@@ -16,9 +17,12 @@ Rails.application.routes.draw do
     end
     resources :trees, only: :show # one level of a sidebar tree; id is the tab
     resource :search, only: :show
+    resource :validation, only: :show # what the SKOS checks find
+    resource :spreadsheet, only: %i[show create] # the taxonomy as an Excel workbook: download, and import
     resource :review, only: %i[create destroy] # proposed changes, shown as a diff before they are applied
     resources :changes, only: :create do
       post :undo, on: :collection
+      post :redo, on: :collection
     end
   end
 
@@ -31,10 +35,12 @@ Rails.application.routes.draw do
         get :ontologies
         get :entity
         get :search
+        get :validation
         post :preview
         post :apply
         post :ask
         post :undo
+        post :redo
         post :import
         get :export
       end

@@ -33,6 +33,29 @@ module ApplicationHelper
     dot(kind.include?("property") ? "property" : kind.presence || "other")
   end
 
+  # A small drawn icon, from the path of its lines.
+  def icon(path)
+    tag.svg(tag.path(d: path), viewBox: "0 0 16 16", width: 14, height: 14, aria: { hidden: true })
+  end
+
+  # A value in a list, with the buttons that edit or remove it at the end of its row.
+  def row_with_tools(content, *tools)
+    safe_join([content, tag.span(safe_join(tools.compact), class: "row-tools")])
+  end
+
+  # Opens the dialog that edits a value.
+  def edit_button(dialog_id)
+    tag.button(icon("M11.3 2.6l2.1 2.1L5.2 12.9l-2.8.7.7-2.8z"), type: "button", class: "link", title: "Edit", aria: { label: "Edit" }, popovertarget: dialog_id)
+  end
+
+  # Proposes the op that removes a value; like every edit, it comes back as a diff to approve.
+  def remove_button(op, summary)
+    return unless op
+    button_to(project_review_path(current_project), class: "link danger", title: "Remove", aria: { label: "Remove" }, params: { op: op, summary: summary }) do
+      icon("M4 4l8 8M12 4l-8 8")
+    end
+  end
+
   # An RDF term: literal, named term, or blank node.
   def term(t)
     if t.key?(:literal)

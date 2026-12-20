@@ -18,6 +18,8 @@ data/archimeo/
 
 What Ontolin adds goes to `ontologies/<last part of the ontology IRI>.ttl`; anything under `vendor/` is read-only; `catalog-v001.xml` maps each ontology IRI to its file, so Protégé and ROBOT open the same folder.
 
+Class descriptions are edited in Manchester syntax (`hasTopping some CheeseTopping`). A taxonomy is kept in concept schemes, checked against the SKOS integrity conditions (Check), and exchanged with Excel (Excel: one row per concept). Data is checked against the SHACL shapes of the project (Check); a class page sets the usual constraints (`orderDate 1..1 xsd:date`).
+
 A project is read as one graph, `owl:imports` is resolved inside it, and an edit is written to the file of the ontology the term belongs to.
 
  Set `ANTHROPIC_API_KEY`, or `OPENAI_API_KEY` (with `OPENAI_BASE_URL` for any OpenAI-compatible server), in `.env` to enable plain-language edits.

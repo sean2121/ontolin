@@ -1,5 +1,6 @@
 require "cgi"
 require "delegate"
+require "zip"
 
 module Ontolin
   # One project = one folder in the data directory, holding the ontologies that are worked on together.
@@ -83,6 +84,7 @@ module Ontolin
       @name = name
       @root = File.join(dir, name)
       @journal = []
+      @undone = []
       @ontologies = []
     end
 
@@ -278,8 +280,7 @@ module Ontolin
           end
         end
         add.each do |st|
-          home = owner_of(st.subject)
-          home = editable.find { |o| describes.call(o, st.subject) } || main if home.nil? || home.readonly?
+          home = home_of(st, add, describes)
           next if has.call(home, st)
           deltas[home][:remove].delete(st) || deltas[home][:add] << st
         end
@@ -290,9 +291,18 @@ module Ontolin
       record(deltas.map { |o, d| [:change, o.name, d[:add], d[:remove]] })
     end
 
+    # The ontologies a planned change would be written to: where its new statements go, and where the removed ones are.
+    def files_for(add, remove)
+      describes = ->(o, s) { o.graph.has_subject?(s) }
+      homes = add.map { |st| home_of(st, add, describes) }
+      homes += remove.flat_map { |st| editable.select { |o| o.graph.has_statement?(st) } }
+      homes.uniq
+    end
+
     # Takes back the last edit, in every ontology it touched. After a restart: the newest saved file.
     def undo
       steps = @journal.pop
+      remember_undone(steps)
       if steps
         steps.each do |kind, name, add, remove|
           o = ontology(name) or next
@@ -303,6 +313,16 @@ module Ontolin
         raise Error, "nothing to undo" unless latest
         latest.restore_history
       end
+    end
+
+    # Makes the edit that Undo took back last again. A new edit ends what can be redone.
+    def redo
+      steps = @undone.pop or raise Error, "nothing to redo"
+      steps.each do |_kind, name, add, remove|
+        o = ontology(name) or next
+        o.change(add, remove)
+      end
+      keep_in_journal(steps)
     end
 
     # Adds a Turtle file to the project, or replaces the ontology of that name. The file is named after
@@ -340,6 +360,40 @@ module Ontolin
       ontology(name)
     end
 
+    # Starts an empty ontology in ontologies/: a file of its own with a namespace of its own, for terms that are
+    # kept apart from the others (the classes of a model, beside the concepts of a vocabulary). Returns it.
+    # Its terms are written with its name as the prefix (model:Customer).
+    def add_ontology(name, base: nil)
+      name = name.to_s.strip
+      raise Error, "an ontology's name is made of letters, digits, - and _" unless name.match?(NAME_PATTERN)
+      raise Error, "#{name} is already in #{ontology(name).location}" if ontology(name)
+      base = base.to_s.strip
+      base = "#{main.base.sub(/[#\/]\z/, '')}/#{name}#" if base.empty?
+      raise Error, "a namespace IRI ends with # or /" unless base.match?(%r{\A[a-z][a-z0-9+.-]*:\S+[#/]\z}i)
+      raise Error, "#{base} is the namespace of another ontology here" if @ontologies.any? { |o| o.base == base }
+      FileUtils.mkdir_p(File.join(@root, "ontologies"))
+      File.write(File.join(@root, "ontologies", "#{name}.ttl"), "@prefix : <#{base}> .\n")
+      refresh
+      ontology(name)
+    end
+
+    # The project as a zip archive, as its folder is laid out: every ontology in its place, and the catalog.
+    # Unpacked, it opens here, in Protégé and in ROBOT as the same project.
+    def to_zip
+      buffer = Zip::OutputStream.write_buffer do |zip|
+        @ontologies.each do |o|
+          zip.put_next_entry(o.location)
+          zip.write(o.to_turtle)
+        end
+        catalog = File.join(@root, "catalog-v001.xml")
+        if File.exist?(catalog)
+          zip.put_next_entry("catalog-v001.xml")
+          zip.write(File.read(catalog))
+        end
+      end
+      buffer.string
+    end
+
     def to_turtle(name = nil)
       o = name ? ontology(name) : main
       raise Error, "no ontology named #{name}" unless o
@@ -357,7 +411,7 @@ module Ontolin
       return RDF::URI(t) if t.match?(%r{\A[a-z][a-z0-9+.-]*:(//|[^/\s]+:)}i) || t.start_with?("urn:")
       if (m = t.match(/\A([A-Za-z][\w-]*)?:(.*)\z/))
         ns = prefixes[m[1].to_s.to_sym]
-        raise Error, "unknown prefix: #{m[1]}" unless ns
+        raise Error, "unknown prefix: #{m[1]} (the prefixes here are #{prefixes.keys.reject { |key| key.to_s.empty? }.join(', ')}; a new ontology named #{m[1]} would add it)" unless ns
         return RDF::URI(ns + m[2])
       end
       RDF::URI(base + t.gsub(/\s+/, "_"))
@@ -371,9 +425,54 @@ module Ontolin
 
     private
 
+    # The named term a new blank node belongs with: the one it hangs from (a class and its restriction),
+    # or, when nothing points at it (owl:AllDisjointClasses), the first named term it leads to.
+    def anchor_of(node, statements)
+      above = node
+      20.times do
+        holder = statements.find { |st| st.object == above }
+        break unless holder
+        above = holder.subject
+        return above if above.uri?
+      end
+      below = [node]
+      20.times do
+        objects = statements.select { |st| below.include?(st.subject) && st.predicate != RDF.type }.map(&:object)
+        named = objects.find(&:uri?)
+        return named if named
+        below = objects.select(&:node?)
+      end
+      node
+    end
+
+    # The ontology a new statement is written to: the one its subject belongs to by its namespace
+    # (a blank node goes with the term it hangs from); for a borrowed or unknown term, an editable
+    # ontology that describes it already, else the main one. describes: ->(ontology, subject).
+    def home_of(statement, added, describes)
+      home = owner_of(statement.subject)
+      home = owner_of(anchor_of(statement.subject, added)) if home.nil? && statement.subject.node?
+      home = editable.find { |o| describes.call(o, statement.subject) } || main if home.nil? || home.readonly?
+      home
+    end
+
     def record(steps)
+      @undone.clear
+      keep_in_journal(steps)
+    end
+
+    def keep_in_journal(steps)
       @journal << steps
       @journal.shift while @journal.size > Ontology::UNDO_DEPTH
+    end
+
+    # An undone edit can be made again when it is known as statements; a file put back as a whole
+    # (an import, an undo after a restart) cannot.
+    def remember_undone(steps)
+      if steps&.all? { |kind, *| kind == :change }
+        @undone << steps
+      else
+        @undone.clear
+      end
     end
 
     # Graphs of files that are no longer here leave the store.

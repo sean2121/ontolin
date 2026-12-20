@@ -425,6 +425,10 @@ module Ontolin
         statements.each(&block)
       end
 
+      def subjects
+        statements.map(&:subject).uniq
+      end
+
       def count
         statements.size
       end

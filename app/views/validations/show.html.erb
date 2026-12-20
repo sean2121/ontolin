@@ -1,0 +1,31 @@
+<%= turbo_frame_tag "main", data: { turbo_action: "advance" } do %>
+  <%= tag.div hidden: true, data: { outline_target: "here", id: "" } %>
+  <article class="overview checks">
+    <p class="crumbs">Project<% if scope %> / <%= scope.location %><% end %></p>
+    <h1>Checks</h1>
+    <p class="note">
+      The vocabulary is checked against the integrity conditions of the SKOS Reference (errors S13, S14 ...) and the habits most vocabularies keep (warnings).
+      The data is checked against the SHACL constraints of its classes (sh:minCount, sh:datatype ...).
+    </p>
+    <div class="stats two">
+      <div class="stat"><span class="stat-n"><%= @errors %></span><span class="stat-l">Errors</span></div>
+      <div class="stat"><span class="stat-n"><%= @warnings %></span><span class="stat-l">Warnings</span></div>
+    </div>
+    <% if @groups.empty? %><p class="muted">Nothing found.</p><% end %>
+    <% @groups.each do |rule, issues| %>
+      <%# A long list starts closed, and shows its first entries only. %>
+      <%= tag.details class: "group issue-group", open: issues.size <= EntityPage::OPEN_UP_TO do %>
+        <summary>
+          <span class="caret"></span><span class="rule <%= issues.first.level %>"><%= rule %></span>
+          <%= issues.first.title %> <span class="count"><%= issues.size %></span>
+        </summary>
+        <ul>
+          <% issues.first(ValidationsController::SHOWN_PER_RULE).each do |issue| %><li><%= link_terms(issue.message) %></li><% end %>
+          <% if issues.size > ValidationsController::SHOWN_PER_RULE %>
+            <li class="muted">and <%= issues.size - ValidationsController::SHOWN_PER_RULE %> more</li>
+          <% end %>
+        </ul>
+      <% end %>
+    <% end %>
+  </article>
+<% end %>
