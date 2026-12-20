@@ -133,6 +133,9 @@ details[open] > summary .caret::before { transform: rotate(45deg); }
 .notice { padding: 10px 14px; margin: 0 0 18px; border-radius: 8px; background: var(--add-bg); color: var(--add-ink); font-size: 14px; }
 .link { border: 0; background: none; color: var(--cobalt-ink); padding: 0; font-weight: 500; }
 #error:empty { display: none; }
+#proposal { position: sticky; top: -28px; z-index: 5; margin: 0 0 20px; padding: 16px 18px; border: 1px solid var(--cobalt-ink); border-radius: 10px; background: var(--bg); box-shadow: 0 8px 24px rgb(10 13 24 / 0.12); max-height: 70vh; overflow: auto; }
+#proposal:empty { display: none; }
+#proposal .review { margin: 0; }
 .crumbs { display: flex; flex-wrap: wrap; gap: 2px; margin: 0 0 6px; color: var(--muted); font-size: 13px; }
 .crumbs i { font-style: normal; margin: 0 6px; opacity: .6; }
 h1 { font: 600 clamp(30px, 4vw, 44px)/1.05 var(--display); letter-spacing: -0.02em; margin: 0; overflow-wrap: anywhere; }
@@ -282,14 +285,15 @@ tr.inherited td:first-child .ref { color: color-mix(in srgb, var(--cobalt-ink) 7
 .chat-log:not(:empty) + .chat-empty { display: none; }
 .msg { display: grid; gap: 8px; min-width: 0; }
 .msg-user { justify-self: end; max-width: 92%; margin: 0; padding: 8px 12px; border-radius: 12px 12px 2px 12px; background: var(--bg); border: 1px solid var(--line); font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg-note { margin: 0; font-size: 13.5px; overflow-wrap: anywhere; }
 .msg-error { margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--rem-bg); color: var(--rem-ink); font-size: 13.5px; overflow-wrap: anywhere; }
 .chat .review { margin: 0; min-width: 0; }
 .chat .change { background: var(--bg); }
 .chat .change-head { background: var(--zone-2); }
 .chat .review-head p { font-size: 14.5px; overflow-wrap: anywhere; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .review.done .review-foot, .review.done .changes, .review.done .review-head h2 { display: none; }
 .review.done::after { content: "Applied"; display: block; margin-top: 8px; font-size: 12.5px; color: var(--muted); text-align: right; }
-.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .review { display: block; margin-bottom: 12px; max-width: 1080px; width: 100%; }
 .review-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; font-size: 13px; }
 .review-head h2 { font: 600 16px var(--display); margin: 0; }
@@ -349,7 +353,9 @@ tr.inherited td:first-child .ref { color: color-mix(in srgb, var(--cobalt-ink) 7
 .prefs-tab:hover { color: var(--ink); }
 .prefs-tab:has(:focus-visible) { outline: 2px solid var(--cobalt-ink); outline-offset: 2px; }
 .prefs-tab:has(:checked) { background: var(--zone); color: var(--ink); }
-.prefs[data-section] { display: none; }
+.prefs[data-section] { display: none; grid-column: 2; }
+.prefs-nav { grid-row: 1 / span 4; }
+.prefs-layout { align-content: start; }
 .prefs-layout:has([value="display"]:checked) [data-section="display"],
 .prefs-layout:has([value="assistant"]:checked) [data-section="assistant"],
 .prefs-layout:has([value="appearance"]:checked) [data-section="appearance"] { display: block; }

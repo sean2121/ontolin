@@ -1,6 +1,7 @@
 <% valid = changes.select { |c| c[:add].any? || c[:remove].any? } %>
 <%= form_with url: project_changes_path(current_project), class: "review", data: { controller: "form", action: "turbo:submit-end->form#done" } do %>
-  <%= hidden_field_tag :reply, local_assigns[:reply], id: nil %>
+  <%# reply: the message of the assistant's log the proposal is in, when it is shown there. %>
+  <%= hidden_field_tag :reply, local_assigns[:reply], id: nil if local_assigns[:reply] %>
   <div class="review-head">
     <div>
       <h2>Proposed changes</h2>

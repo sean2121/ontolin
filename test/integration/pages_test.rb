@@ -117,7 +117,7 @@ class PagesTest < ActionDispatch::IntegrationTest
     assert_select "h1", "Preferred"
     assert_select "#dlg-preferences select[name='props[0]'] option[selected]", "skos:prefLabel"
     assert_equal %w[Display Assistant Appearance], css_select("#dlg-preferences .prefs-tab").map { |tab| tab.text.strip }
-    assert_select "#dlg-preferences .prefs[data-section]", 3
+    assert_select "#dlg-preferences .prefs[data-section]", 4
     patch display_project_path("o"), params: { mode: "label", props: { "0" => "rdfs:label", "1" => "skos:prefLabel", "2" => "" } }
     get project_entity_path("o", ":Both")
     assert_select "h1", "Plain"
@@ -289,6 +289,41 @@ class PagesTest < ActionDispatch::IntegrationTest
   test "search lists matching terms" do
     get project_search_path("sample", q: "revenue")
     assert_equal ["Revenue", "NetRevenue"].sort, css_select("#hits .row .name").map(&:text).sort
+  end
+
+  test "a proposal is shown in the page, and a typed request leaves a note in the log" do
+    get project_path("sample")
+    assert_select ".page > #proposal"
+    post project_review_path("sample"), params: { op: { action: "add_class", subject: "Supplier", target: ":Party" } }
+    assert_select "turbo-stream[action=update][target=proposal] .diff .add", /:Supplier rdfs:subClassOf :Party/
+    assert_select "turbo-stream[action=update][target=proposal] .change-file", "ontologies/sample.ttl"
+    assert_select "turbo-stream[target=chat-log-sample]", 0
+
+    reply = { "summary" => "Adds a supplier.", "ops" => [{ "action" => "add_class", "subject" => "Supplier", "target" => ":Party" }], "terms" => [] }
+    original = Ontolin::LLM.method(:propose)
+    Ontolin::LLM.define_singleton_method(:propose) { |*, **| reply }
+    begin
+      post project_review_path("sample"), params: { text: "Add suppliers" }, as: :turbo_stream
+    ensure
+      Ontolin::LLM.define_singleton_method(:propose, original)
+    end
+    assert_select "turbo-stream[target=chat-log-sample] .msg-note", /Adds a supplier.*1 change, shown in the page/m
+    assert_select "turbo-stream[target=chat-log-sample] .diff", 0
+    assert_select "turbo-stream[target=proposal] input[name='ops[]']", 1
+
+    delete project_review_path("sample"), as: :turbo_stream
+    assert_select "turbo-stream[action=update][target=proposal]"
+    assert_select "turbo-stream[target=proposal] .review", 0
+
+    # The reader may have proposals in the assistant's pane instead.
+    patch display_project_path("sample"), params: { proposals: "chat" }
+    post project_review_path("sample"), params: { op: { action: "add_class", subject: "Supplier", target: ":Party" } }
+    assert_select "turbo-stream[target=proposal]", 0
+    assert_select "turbo-stream[action=prepend][target=chat-log-sample] .msg .diff .add"
+    reply_id = css_select(".msg").first["id"]
+    assert_select ".msg input[name=reply][value=?]", reply_id
+    delete project_review_path("sample"), params: { reply: reply_id }, as: :turbo_stream
+    assert_select "turbo-stream[action=remove][target=?]", reply_id
   end
 
   test "an edit is previewed as a diff, applied on approval, and can be undone" do

@@ -14,8 +14,8 @@ export default class extends Controller {
 
   reset(event) { if (event.detail.success) this.element.reset() }
 
-  // An applied proposal leaves the assistant's log, unless it answers something the reader wrote:
-  // that one stays as part of the conversation, folded to a line (.done), and cannot be sent twice.
+  // An approved proposal cannot be sent twice. One shown in the assistant's log leaves it, unless it answers
+  // something the reader wrote: that one stays as part of the conversation, folded to a line (.done).
   done(event) {
     if (!event.detail.success) return
     const message = this.element.closest(".msg")

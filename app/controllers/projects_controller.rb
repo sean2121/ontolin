@@ -27,6 +27,7 @@ class ProjectsController < ApplicationController
     if params.key?(:theme)
       %w[light dark].include?(params[:theme]) ? cookies[:theme] = { value: params[:theme], expires: 1.year } : cookies.delete(:theme)
     end
+    cookies[:proposals] = { value: params[:proposals] == "chat" ? "chat" : "page", expires: 1.year } if params.key?(:proposals)
     if params.key?(:model)
       model = params[:model].to_s[Ontolin::LLM::MODEL_ID]
       model.nil? || model == Ontolin::LLM.model ? cookies.delete(:model) : cookies[:model] = { value: model, expires: 1.year }

@@ -29,6 +29,12 @@
       <div class="field"><%= select_tag :model, options_for_select((Ontolin::LLM.models + [model]).uniq, model), id: "pref-model", "aria-label": "Language model" %></div>
       <p class="prefs-note">Used for plain-language edits. From <%= Ontolin::LLM.provider %>; the default is <%= Ontolin::LLM.model %>.</p>
     </fieldset>
+    <fieldset class="prefs" data-section="assistant">
+      <legend>Proposed changes</legend>
+      <% [["page", "Show in the page (wide)"], ["chat", "Show in the assistant's pane"]].each do |value, name| %>
+        <label class="choice"><%= radio_button_tag :proposals, value, proposals_in == value, id: "pref-proposals-#{value}" %> <%= name %></label>
+      <% end %>
+    </fieldset>
     <fieldset class="prefs" data-section="appearance">
       <legend>Theme</legend>
       <% [["", "Same as system"], %w[light Light], %w[dark Dark]].each do |value, name| %>

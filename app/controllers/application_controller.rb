@@ -1,7 +1,7 @@
 class ApplicationController < ActionController::Base
   include OntologyContext
 
-  helper_method :current_project, :current_project?, :project_name, :project_names, :ui_lang, :render_mode, :label_props, :llm_model, :theme, :scope, :ontology_view, :outline
+  helper_method :proposals_in, :current_project, :current_project?, :project_name, :project_names, :ui_lang, :render_mode, :label_props, :llm_model, :theme, :scope, :ontology_view, :outline
 
   rescue_from Ontolin::Error do |e|
     if request.get?
@@ -26,6 +26,11 @@ class ApplicationController < ActionController::Base
     return @scope if defined?(@scope)
     project, name = cookies[:scope].to_s.split("/", 2)
     @scope = (current_project.ontology(name) if project == project_name && name)
+  end
+
+  # Where proposed changes are shown: "page" (the main pane, where a diff has room) or "chat" (the assistant's log).
+  def proposals_in
+    cookies[:proposals] == "chat" ? "chat" : "page"
   end
 
   # "light" or "dark"; nil follows the system.

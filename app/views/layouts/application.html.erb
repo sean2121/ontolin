@@ -20,6 +20,8 @@
       <main class="main">
         <div class="page">
           <div id="error"><%= render "shared/error", message: alert if alert %></div>
+          <%# A proposed change waits here, above the page it is about, until it is applied or discarded. %>
+          <div id="proposal"></div>
           <% if notice %><p class="notice" role="status"><%= notice %></p><% end %>
           <%= yield %>
         </div>
