@@ -9,10 +9,16 @@ module ApplicationHelper
     link_to node[:label], e_path(node[:id]), class: css, title: node[:iri], data: { turbo_frame: "main" }
   end
 
-  # Prefixed names in a sentence (archi:Relationships, :Customer) that name a term here become links to it.
+  # How a sentence names a term: by a prefixed name (archi:Relationships, :Customer),
+  # or, for a term without a prefix, by its IRI in angle brackets (<http://example.org/x#Customer>).
+  PREFIXED_NAME = /(?<![\w\/:])(?:[A-Za-z][\w-]*)?:[A-Za-z_][\w-]*/
+  BRACKETED_IRI = /<[A-Za-z][A-Za-z0-9+.-]*:[^<>\s]+>/
+  TERM_IN_TEXT = /(#{BRACKETED_IRI}|#{PREFIXED_NAME})/
+
+  # The names in a sentence that are terms here become links to them.
   def link_terms(text)
     graph = current_project.graph
-    parts = text.to_s.split(/((?<![\w\/:])(?:[A-Za-z][\w-]*)?:[A-Za-z_][\w-]*)/)
+    parts = text.to_s.split(TERM_IN_TEXT)
     safe_join(parts.each_with_index.map do |part, i|
       uri = (current_project.resolve(part) rescue nil) if i.odd?
       uri && graph.has_subject?(uri) ? ref(ontology_view.node(uri)) : part

@@ -211,7 +211,8 @@ class PagesTest < ActionDispatch::IntegrationTest
   end
 
   test "a question is answered with links to the terms it is about" do
-    reply = { "summary" => "It is :Customer, placed through :placedBy (not nope:X).", "ops" => [], "terms" => [":Customer", ":Missing", "nope:X", ":Customer"] }
+    reply = { "summary" => "It is :Customer, placed through :placedBy (not nope:X). See <http://example.org/sample#Order> too.",
+              "ops" => [], "terms" => [":Customer", ":Missing", "nope:X", ":Customer"] }
     original = Ontolin::LLM.method(:propose)
     heard = nil
     Ontolin::LLM.define_singleton_method(:propose) { |*, **options| heard = options[:history]; reply }
@@ -227,6 +228,7 @@ class PagesTest < ActionDispatch::IntegrationTest
     assert_select ".review-head p a[href=?]", project_entity_path("sample", ":Customer"), text: "Customer"
     assert_select ".review-head p a[href=?]", project_entity_path("sample", ":placedBy")
     assert_select ".review-head p", /not nope:X/
+    assert_select ".review-head p a[href=?]", project_entity_path("sample", ":Order") # named by its IRI in angle brackets
     assert_select ".answer-terms a.chip", 1
     assert_select "button", text: "Apply selected", count: 0
   end
