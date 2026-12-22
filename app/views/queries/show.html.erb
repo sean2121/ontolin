@@ -1,0 +1,39 @@
+<%= turbo_frame_tag "main", data: { turbo_action: "advance" } do %>
+  <%= tag.div hidden: true, data: { outline_target: "here", id: "" } %>
+  <article class="overview query">
+    <p class="crumbs">Project</p>
+    <h1>SPARQL</h1>
+    <p class="note">
+      A read-only query over the ontologies of this project, read as one graph; each file is also a named graph.
+      The project's prefixes (<%= current_project.prefixes.keys.map { |prefix| "#{prefix}:" }.join(" ") %>) need no PREFIX line.
+    </p>
+    <%= form_with url: project_query_path(current_project), method: :get, class: "query-form", data: { controller: "form", action: "keydown.ctrl+enter->form#submit keydown.meta+enter->form#submit" } do %>
+      <%= text_area_tag :q, @text, rows: [@text.lines.size + 1, 8].max, spellcheck: false, "aria-label": "Query" %>
+      <div class="query-foot">
+        <span class="hint">Ctrl+Enter</span>
+        <button type="submit" class="primary" data-turbo-submits-with="Running">Run</button>
+      </div>
+    <% end %>
+    <% if @error %>
+      <p class="warn"><%= @error %></p>
+    <% elsif @answer&.boolean? %>
+      <p class="answer"><%= @answer.boolean ? "Yes (true)" : "No (false)" %></p>
+    <% elsif @answer %>
+      <p class="muted">
+        <%= pluralize(@answer.rows.size, "row") %><% if @answer.rows.size > QueriesController::SHOWN %>, the first <%= QueriesController::SHOWN %> shown<% end %>
+      </p>
+      <% if @answer.rows.any? %>
+        <div class="answer-table">
+          <table>
+            <thead><tr><% @answer.vars.each do |v| %><th>?<%= v %></th><% end %></tr></thead>
+            <tbody>
+              <% @answer.rows.first(QueriesController::SHOWN).each do |row| %>
+                <tr><% row.each do |value| %><td><%= answer_cell(value) %></td><% end %></tr>
+              <% end %>
+            </tbody>
+          </table>
+        </div>
+      <% end %>
+    <% end %>
+  </article>
+<% end %>

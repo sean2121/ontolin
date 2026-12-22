@@ -2,6 +2,7 @@ require "json"
 require "net/http"
 require "uri"
 require "zlib"
+require "sparql"
 
 module Ontolin
   # Where the triples are. One ontology file is one named graph (urn:ontolin:g:<project>/<path>).
@@ -27,6 +28,26 @@ module Ontolin
 
     def self.match?(st, s, p, o)
       (s.nil? || st.subject == s) && (p.nil? || st.predicate == p) && (o.nil? || st.object == o)
+    end
+
+    # The answer to a query someone wrote: a table (rows of RDF terms, nil where unbound), or a yes or no.
+    # The triples of a CONSTRUCT or DESCRIBE are a table of subject, predicate and object.
+    Answer = Struct.new(:vars, :rows, :boolean) do
+      def self.table(vars, rows)
+        new(vars.map(&:to_s), rows, nil)
+      end
+
+      def self.triples(statements)
+        table(%w[subject predicate object], statements.map { |st| [st.subject, st.predicate, st.object] })
+      end
+
+      def self.yes_or_no(value)
+        new([], [], value)
+      end
+
+      def boolean?
+        !boolean.nil?
+      end
     end
 
     class Memory
@@ -105,9 +126,36 @@ module Ontolin
         counts.max_by { |_, n| n }&.first
       end
 
+      # A read-only query over some graphs: their union is the default graph, and each is a named graph.
+      def sparql(iris, text)
+        data = RDF::Repository.new
+        iris.each do |g|
+          @graphs[g.to_s]&.each_statement do |st|
+            data << st
+            data << RDF::Statement(st.subject, st.predicate, st.object, graph_name: RDF::URI(g.to_s))
+          end
+        end
+        answer(SPARQL.execute(text, data))
+      rescue SPARQL::MalformedQuery => e
+        raise Error, "SPARQL: #{e.message}"
+      end
+
       def reset!
         @graphs.clear
         @stamps.clear
+      end
+
+      private
+
+      def answer(result)
+        case result
+        when true, false then Answer.yes_or_no(result)
+        when RDF::Literal::Boolean then Answer.yes_or_no(result.true?)
+        when RDF::Query::Solutions
+          vars = result.variable_names
+          Answer.table(vars, result.map { |solution| vars.map { |v| solution[v] } })
+        else Answer.triples(result.each_statement.to_a)
+        end
       end
     end
 
@@ -203,6 +251,24 @@ module Ontolin
         update_raw("DROP ALL")
       end
 
+      # A read-only query someone wrote, over some graphs only: their union is the default graph, and each
+      # is a named graph. The dataset given with the request takes the place of any the query names.
+      def sparql(iris, text)
+        iris = ["#{GRAPHS}none"] if iris.empty? # with no dataset given, every graph of the store would be seen
+        dataset = iris.flat_map { |g| [["default-graph-uri", g.to_s], ["named-graph-uri", g.to_s]] }
+        res = logged(text) do
+          http(:post, "/query", URI.encode_www_form([["query", text]] + dataset),
+               "Content-Type" => "application/x-www-form-urlencoded", "Accept" => "application/sparql-results+json, application/n-triples")
+        end
+        raise Error, "SPARQL: #{res.body.to_s.strip[0, 500]}" if res.code.start_with?("4")
+        body = check(res).body.force_encoding("UTF-8")
+        return Answer.triples(triples(body)) if res["Content-Type"].to_s.start_with?("application/n-triples")
+        json = JSON.parse(body)
+        return Answer.yes_or_no(json["boolean"]) if json.key?("boolean")
+        vars = json.dig("head", "vars")
+        Answer.table(vars, json.dig("results", "bindings").map { |b| vars.map { |v| b[v] && value(b[v]) } })
+      end
+
       # A read-only SPARQL query, for what the pattern interface does not cover.
       def select(sparql)
         res = logged(sparql) do
@@ -264,6 +330,13 @@ module Ontolin
 
       def node(id, nodes)
         nodes ? (nodes[id] ||= RDF::Node.new(id)) : RDF::Node.new(id)
+      end
+
+      # N-Triples from the store, with its named blank nodes as blank nodes again.
+      def triples(ntriples)
+        nodes = {}
+        unskolem = ->(t) { t.uri? && t.to_s.start_with?(SKOLEM) ? node(t.to_s.delete_prefix(SKOLEM), nodes) : t }
+        RDF::NTriples::Reader.new(ntriples).map { |st| RDF::Statement(*st.to_a.first(3).map(&unskolem)) }
       end
 
       def check(res)

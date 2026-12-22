@@ -45,6 +45,7 @@
         <summary class="bar-btn">Tools</summary>
         <div class="menu-items" data-action="click->menu#close">
           <%= link_to "Check", project_validation_path(current_project), class: "menu-item", title: "Check the vocabulary (SKOS) and the data (SHACL)", data: { turbo_frame: "main" } %>
+          <%= link_to "SPARQL", project_query_path(current_project), class: "menu-item", title: "Query the project's ontologies (read-only)", data: { turbo_frame: "main" } %>
           <hr>
           <button class="menu-item" popovertarget="dlg-preferences">Preferences…</button>
         </div>

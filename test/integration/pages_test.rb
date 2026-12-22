@@ -388,4 +388,15 @@ class PagesTest < ActionDispatch::IntegrationTest
     post "/api/projects/sample/undo", params: { x: 1 }
     assert_response :unsupported_media_type
   end
+
+  test "a SPARQL query is answered as a table whose terms link to their pages" do
+    get project_query_path("sample", q: "SELECT ?c WHERE { ?c rdfs:subClassOf :Party }")
+    assert_select ".answer-table th", "?c"
+    assert_select ".answer-table td a", "Customer"
+  end
+
+  test "a query that cannot be read says why" do
+    get project_query_path("sample", q: "SELEC ?c")
+    assert_select ".warn", /SPARQL/
+  end
 end

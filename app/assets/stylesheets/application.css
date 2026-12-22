@@ -160,6 +160,16 @@ h1 { font: 600 clamp(30px, 4vw, 44px)/1.05 var(--display); letter-spacing: -0.02
 .rule { display: inline-block; margin-right: 8px; padding: 1px 7px; border-radius: 4px; font: 600 11px var(--mono); background: var(--warn); color: var(--bg); }
 .rule.error, .issues .error .rule { background: var(--rem-ink); }
 .checks .group { margin-top: 14px; }
+/* SPARQL: the query, then its answer as a table that scrolls sideways when it is wide */
+.query-form { margin-top: 22px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+.query-form textarea { display: block; width: 100%; box-sizing: border-box; border: 0; outline: 0; resize: vertical; background: none; padding: 14px 16px; font: 13px/1.55 var(--mono); color: var(--ink); }
+.query-foot { display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding: 8px 10px; border-top: 1px solid var(--line); }
+.query .warn, .query .answer, .query p.muted { margin-top: 18px; padding: 0; }
+.answer-table { margin-top: 8px; overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; }
+.answer-table table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.answer-table th { text-align: left; font: 500 12px var(--mono); color: var(--muted); background: var(--zone); }
+.answer-table th, .answer-table td { padding: 6px 12px; border-bottom: 1px solid var(--line); vertical-align: top; white-space: nowrap; }
+.answer-table tr:last-child td { border-bottom: 0; }
 .stats.two { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 420px; }
 .note { color: var(--muted); max-width: 68ch; margin: 18px 0 0; }
 .lang { font: 500 11px var(--mono); color: var(--muted); background: var(--zone); border-radius: 3px; padding: 1px 5px; margin-left: 8px; vertical-align: 2px; }
