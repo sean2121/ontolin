@@ -3,6 +3,7 @@ require "tmpdir"
 
 class PagesTest < ActionDispatch::IntegrationTest
   setup do
+    Ontolin.store.reset!
     @dir = Dir.mktmpdir
     FileUtils.cp(file_fixture("sample.ttl"), File.join(@dir, "sample.ttl"))
     @configured_dir = Rails.configuration.x.data_dir
@@ -115,6 +116,8 @@ class PagesTest < ActionDispatch::IntegrationTest
     get project_entity_path("o", ":Both")
     assert_select "h1", "Preferred"
     assert_select "#dlg-preferences select[name='props[0]'] option[selected]", "skos:prefLabel"
+    assert_equal %w[Display Assistant Appearance], css_select("#dlg-preferences .prefs-tab").map { |tab| tab.text.strip }
+    assert_select "#dlg-preferences .prefs[data-section]", 4
     patch display_project_path("o"), params: { mode: "label", props: { "0" => "rdfs:label", "1" => "skos:prefLabel", "2" => "" } }
     get project_entity_path("o", ":Both")
     assert_select "h1", "Plain"
@@ -208,7 +211,8 @@ class PagesTest < ActionDispatch::IntegrationTest
   end
 
   test "a question is answered with links to the terms it is about" do
-    reply = { "summary" => "It is :Customer, placed through :placedBy (not nope:X).", "ops" => [], "terms" => [":Customer", ":Missing", "nope:X", ":Customer"] }
+    reply = { "summary" => "It is :Customer, placed through :placedBy (not nope:X). See <http://example.org/sample#Order> too.",
+              "ops" => [], "terms" => [":Customer", ":Missing", "nope:X", ":Customer"] }
     original = Ontolin::LLM.method(:propose)
     heard = nil
     Ontolin::LLM.define_singleton_method(:propose) { |*, **options| heard = options[:history]; reply }
@@ -224,6 +228,7 @@ class PagesTest < ActionDispatch::IntegrationTest
     assert_select ".review-head p a[href=?]", project_entity_path("sample", ":Customer"), text: "Customer"
     assert_select ".review-head p a[href=?]", project_entity_path("sample", ":placedBy")
     assert_select ".review-head p", /not nope:X/
+    assert_select ".review-head p a[href=?]", project_entity_path("sample", ":Order") # named by its IRI in angle brackets
     assert_select ".answer-terms a.chip", 1
     assert_select "button", text: "Apply selected", count: 0
   end
@@ -252,9 +257,75 @@ class PagesTest < ActionDispatch::IntegrationTest
     assert_select "turbo-frame##{frame['id']} .row .name", "Customer"
   end
 
+  test "a row of the class and concept trees offers a new term under it" do
+    get project_path("sample")
+    assert_select "#dlg-tree-add input[name='op[target]']"
+    get project_tree_path("sample", "classes"), headers: { "Turbo-Frame" => "tree-classes" }
+    assert_select ".row[data-id=':Party'] .row-add[data-outline-op-param=add_class][data-outline-under-param=':Party']"
+    assert_select ".row[data-id=':Party'] .row-add[title=?]", "New subclass of Party"
+    get project_tree_path("sample", "object_properties"), headers: { "Turbo-Frame" => "tree-object_properties" }
+    assert_select ".row-add", 0
+    assert_select ".tree-add", 0
+    get project_tree_path("sample", "concepts"), headers: { "Turbo-Frame" => "tree-concepts" }
+    assert_select ".tree-add[data-outline-op-param=add_scheme]", "+ New concept scheme"
+  end
+
+  test "a field that names a term is completed from the search" do
+    get project_entity_path("sample", ":Revenue")
+    assert_select "#dlg-describe input[name='op[target]'][data-controller=complete][data-complete-kinds-value=?]", EntityPage::LINKED_FROM_CONCEPT.to_json
+    assert_select "#dlg-describe input[data-complete-url-value=?]", project_search_path("sample", format: :json)
+    get project_search_path("sample", format: :json, q: "net")
+    hit = response.parsed_body.find { |term| term["id"] == ":NetRevenue" }
+    assert_equal({ "id" => ":NetRevenue", "label" => "Net revenue", "kinds" => ["concept"] }, hit)
+  end
+
+  test "the top bar has the menus of an editor" do
+    get project_path("sample")
+    assert_equal %w[File Edit View Tools], css_select(".menubar summary").map { |summary| summary.text.strip }
+    assert_select ".menu-items form[action=?] button", undo_project_changes_path("sample"), "Undo"
+    assert_select ".menu-items form[action=?] button", redo_project_changes_path("sample"), "Redo"
+    assert_select ".menu-items .menu-item.checked", "Show names"
+    assert_select ".menu-items [popovertarget=dlg-preferences]"
+  end
+
   test "search lists matching terms" do
     get project_search_path("sample", q: "revenue")
     assert_equal ["Revenue", "NetRevenue"].sort, css_select("#hits .row .name").map(&:text).sort
+  end
+
+  test "a proposal is shown in the page, and a typed request leaves a note in the log" do
+    get project_path("sample")
+    assert_select ".page > #proposal"
+    post project_review_path("sample"), params: { op: { action: "add_class", subject: "Supplier", target: ":Party" } }
+    assert_select "turbo-stream[action=update][target=proposal] .diff .add", /:Supplier rdfs:subClassOf :Party/
+    assert_select "turbo-stream[action=update][target=proposal] .change-file", "ontologies/sample.ttl"
+    assert_select "turbo-stream[target=chat-log-sample]", 0
+
+    reply = { "summary" => "Adds a supplier.", "ops" => [{ "action" => "add_class", "subject" => "Supplier", "target" => ":Party" }], "terms" => [] }
+    original = Ontolin::LLM.method(:propose)
+    Ontolin::LLM.define_singleton_method(:propose) { |*, **| reply }
+    begin
+      post project_review_path("sample"), params: { text: "Add suppliers" }, as: :turbo_stream
+    ensure
+      Ontolin::LLM.define_singleton_method(:propose, original)
+    end
+    assert_select "turbo-stream[target=chat-log-sample] .msg-note", /Adds a supplier.*1 change, shown in the page/m
+    assert_select "turbo-stream[target=chat-log-sample] .diff", 0
+    assert_select "turbo-stream[target=proposal] input[name='ops[]']", 1
+
+    delete project_review_path("sample"), as: :turbo_stream
+    assert_select "turbo-stream[action=update][target=proposal]"
+    assert_select "turbo-stream[target=proposal] .review", 0
+
+    # The reader may have proposals in the assistant's pane instead.
+    patch display_project_path("sample"), params: { proposals: "chat" }
+    post project_review_path("sample"), params: { op: { action: "add_class", subject: "Supplier", target: ":Party" } }
+    assert_select "turbo-stream[target=proposal]", 0
+    assert_select "turbo-stream[action=prepend][target=chat-log-sample] .msg .diff .add"
+    reply_id = css_select(".msg").first["id"]
+    assert_select ".msg input[name=reply][value=?]", reply_id
+    delete project_review_path("sample"), params: { reply: reply_id }, as: :turbo_stream
+    assert_select "turbo-stream[action=remove][target=?]", reply_id
   end
 
   test "an edit is previewed as a diff, applied on approval, and can be undone" do
@@ -273,6 +344,13 @@ class PagesTest < ActionDispatch::IntegrationTest
     assert_redirected_to project_path("sample") # the term it was showing no longer exists
     get project_path("sample")
     assert_select ".tab", text: /Classes\s*3/
+
+    post redo_project_changes_path("sample"), headers: { "Referer" => project_url("sample") }
+    get project_entity_path("sample", ":Supplier")
+    assert_select "h1", "Supplier"
+    post redo_project_changes_path("sample"), as: :turbo_stream
+    assert_response :unprocessable_entity
+    assert_match(/nothing to redo/, response.body)
   end
 
   test "applying nothing is refused" do

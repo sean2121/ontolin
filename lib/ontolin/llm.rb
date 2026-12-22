@@ -53,7 +53,8 @@ module Ontolin
       - If the user asks a question about the ontology instead of requesting a change, answer it in "summary" from the current
         ontology only and return no ops. Write the entities you mention by their exact ids from the listing (archi:Relationships, :Customer).
         Prefer the most general entity that answers the question, and say so when the ontology does not answer it.
-      - "terms": the ids of the existing entities an answer or a question back is about, most relevant first, at most 12.
+      - "terms": the ids of existing entities the user will want to open next and that the summary does not name already,
+        most relevant first, at most 5. Usually empty: a general answer, a confirmation or a remark needs none.
         Empty when you return ops.
       - Earlier turns of the conversation may come before the request: your replies appear there as the JSON you returned.
         Use them to understand references such as "that one", "the second" or "undo that". Proposed ops may not have been

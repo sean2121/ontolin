@@ -20,11 +20,21 @@
       <main class="main">
         <div class="page">
           <div id="error"><%= render "shared/error", message: alert if alert %></div>
+          <%# A proposed change waits here, above the page it is about, until it is applied or discarded. %>
+          <div id="proposal"></div>
+          <% if notice %><p class="notice" role="status"><%= notice %></p><% end %>
           <%= yield %>
         </div>
       </main>
       <%= render "shared/chat" if current_project? %>
       <%= render "shared/import" if current_project? %>
+      <% if current_project? %>
+        <%= render "shared/dialog", id: "dlg-ontology", title: "New ontology", url: ontology_project_path(current_project), submit: "Create",
+              note: "An empty file in ontologies/ with a namespace of its own. Its terms are written with its name as the prefix: model:Customer.",
+              fields: [{ name: "name", label: "Name", placeholder: "model", required: true },
+                       { name: "base", label: "Namespace IRI", placeholder: "#{current_project.base.sub(%r{[#/]\z}, '')}/model#" }] %>
+      <% end %>
+      <%= render "shared/excel" if current_project? %>
     </div>
     <%= render "shared/preferences" if current_project? %>
     <%= render "shared/dialog", id: "dlg-project", title: "New project", url: projects_path, submit: "Create", fields: [

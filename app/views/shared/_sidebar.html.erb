@@ -23,7 +23,11 @@
         </label>
       <% end %>
     </nav>
-    <div class="trees">
+    <%# A row dragged onto another row moves its term there (see the drag controller); the form carries the move. %>
+    <div class="trees" data-controller="drag" data-action="dragstart->drag#start dragover->drag#over dragleave->drag#leave drop->drag#drop dragend->drag#end">
+      <%= form_with url: project_review_path(current_project), hidden: true, data: { drag_target: "form" } do %>
+        <%= hidden_field_tag "move[term]", "", id: nil %><%= hidden_field_tag "move[from]", "", id: nil %><%= hidden_field_tag "move[to]", "", id: nil %>
+      <% end %>
       <% Outline::TABS.each do |t| %>
         <div class="tree-panel" data-panel="<%= t[:key] %>">
           <%= turbo_frame_tag "tree-#{t[:key]}", src: project_tree_path(current_project, t[:key]), loading: "lazy" %>
@@ -32,3 +36,7 @@
     </div>
   </div>
 </aside>
+<%# One dialog for the + of every tree row: the row says what is added, under which term, and what the Id field says. %>
+<%= render "shared/dialog", id: "dlg-tree-add", title: "New term", url: project_review_path(current_project), hidden: { "op[action]" => "", "op[target]" => "" },
+      fields: [{ name: "op[subject]", label: "Id", placeholder: "UpperCamelCase", required: true },
+               { name: "op[text]", label: "Label" }, { name: "op[lang]", label: "Language", value: ui_lang, short: true }] %>

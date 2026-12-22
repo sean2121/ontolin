@@ -1,4 +1,5 @@
-<%# A form in a popover. locals: id, title, url, fields [{ name, label, value, placeholder, multiline, options, required, short }], hidden {}, submit %>
+<%# A form in a popover. locals: id, title, url, fields [{ name, label, value, placeholder, multiline, options, required, short, complete }], hidden {}, note, submit
+    complete: the kinds of terms the field names (%w[concept scheme]; [] for any): matching terms are offered while typing. %>
 <div popover id="<%= id %>" class="dialog">
   <%= form_with url: url, data: { controller: "form", action: "turbo:submit-end->form#close" } do %>
     <h2><%= title %></h2>
@@ -8,6 +9,10 @@
         <label class="field<%= " short" if f[:short] %>">
           <span><%= f[:label] %></span>
           <% options = { id: "#{id}-#{f[:name].parameterize}", placeholder: f[:placeholder], required: f[:required], autofocus: i.zero?, autocomplete: "off" } %>
+          <% if f[:complete] %>
+            <% options[:data] = { controller: "complete", action: "input->complete#suggest", complete_kinds_value: f[:complete].to_json,
+                                  complete_url_value: project_search_path(current_project, format: :json) } %>
+          <% end %>
           <% if f[:options] %>
             <%= select_tag f[:name], options_for_select(f[:options], f[:value]), **options.except(:placeholder, :autocomplete) %>
           <% else %>
@@ -16,6 +21,7 @@
         </label>
       <% end %>
     </div>
+    <% if local_assigns[:note] %><p class="prefs-note"><%= local_assigns[:note] %></p><% end %>
     <div class="dialog-foot">
       <button type="button" class="ghost" popovertarget="<%= id %>" popovertargetaction="hide">Cancel</button>
       <button type="submit" class="primary"><%= local_assigns[:submit] || "Preview change" %></button>

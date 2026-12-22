@@ -27,6 +27,7 @@ class ProjectsController < ApplicationController
     if params.key?(:theme)
       %w[light dark].include?(params[:theme]) ? cookies[:theme] = { value: params[:theme], expires: 1.year } : cookies.delete(:theme)
     end
+    cookies[:proposals] = { value: params[:proposals] == "chat" ? "chat" : "page", expires: 1.year } if params.key?(:proposals)
     if params.key?(:model)
       model = params[:model].to_s[Ontolin::LLM::MODEL_ID]
       model.nil? || model == Ontolin::LLM.model ? cookies.delete(:model) : cookies[:model] = { value: model, expires: 1.year }
@@ -54,7 +55,14 @@ class ProjectsController < ApplicationController
     redirect_to project_path(current_project), status: :see_other
   end
 
+  def add_ontology
+    WRITE_LOCK.synchronize { current_project.add_ontology(params[:name], base: params[:base]) }
+    redirect_to project_path(current_project), status: :see_other
+  end
+
+  # One ontology as Turtle (the main one unless another is named), or the whole project as a zip archive.
   def export
+    return send_data(current_project.to_zip, type: "application/zip", filename: "#{current_project.name}.zip") if params[:format] == "zip"
     ontology = params[:ontology].present? ? current_project.ontology(params[:ontology]) : current_project.main
     raise Ontolin::Error, "no ontology named #{params[:ontology]}" unless ontology
     send_data ontology.to_turtle, type: "text/turtle", filename: "#{ontology.name}.ttl"

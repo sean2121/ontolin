@@ -11,14 +11,32 @@ module Ontolin
 
     def render(term, nested: false, seen: [])
       return [@node.call(term)] if term.uri?
-      return [{ literal: term.to_s }] if term.literal?
+      return [{ literal: literal(term) }] if term.literal?
       return [{ text: "…" }] if seen.include?(term) # cyclic blank nodes
       seen += [term]
       tokens = expression(term, seen)
       nested && tokens.size > 1 ? [{ text: "(" }, *tokens, { text: ")" }] : tokens
     end
 
+    # The tokens as one line of text, with terms by their ids: what a dialog offers for editing
+    # and what ClassExpression::Parser reads back.
+    def self.text(tokens)
+      words = tokens.map { |token| token[:kw] || token[:text] || token[:literal] || token[:id] }
+      words.join(" ").gsub(/([({]) /, '\\1').gsub(/ ([)},])/, '\\1')
+    end
+
     private
+
+    PLAIN_DATATYPES = [XSD.integer, XSD.decimal, XSD.boolean, XSD.nonNegativeInteger].freeze
+
+    # A literal as Manchester syntax writes it: 42, "text", "text"@en, "2026-01-01"^^xsd:date
+    def literal(term)
+      return term.to_s if PLAIN_DATATYPES.include?(term.datatype)
+      quoted = %("#{term.to_s.gsub(/["\\]/) { |char| "\\#{char}" }}")
+      return "#{quoted}@#{term.language}" if term.language
+      return quoted if term.datatype.nil? || term.datatype == XSD.string
+      "#{quoted}^^#{@node.call(term.datatype)[:id]}"
+    end
 
     def one(s, p)
       @g.query({ subject: s, predicate: p }).first&.object

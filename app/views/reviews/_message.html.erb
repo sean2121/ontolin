@@ -7,7 +7,10 @@
     <p class="msg-error" role="alert"><%= error %></p>
   <% elsif changes.empty? %>
     <%= render "reviews/answer", summary: summary, terms: terms %>
-  <% else %>
+  <% elsif !in_page %>
     <%= render "reviews/review", changes: changes, summary: summary, reply: id %>
+  <% else %>
+    <%# The proposal itself is in the page; the log keeps what it was. %>
+    <p class="msg-note"><%= summary.presence || "Changes proposed" %> <span class="muted">(<%= pluralize(changes.size, "change") %>, shown in the page)</span></p>
   <% end %>
 <% end %>

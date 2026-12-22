@@ -1,10 +1,18 @@
-<%# Preferences: how terms are shown, the model and the theme. Kept in cookies, so they apply to every project. %>
+<%# Preferences: how terms are shown, the model and the theme. Kept in cookies, so they apply to every project.
+    One section is shown at a time, chosen on the left; all of them are sent together. %>
+<% sections = [%w[display Display], %w[assistant Assistant], %w[appearance Appearance]] %>
 <% candidates = ontology_view.label_candidates %>
 <% chosen = (label_props || Ontolin::View::LABEL_PROPS).map { |u| current_project.compact(u) } %>
-<div popover id="dlg-preferences" class="dialog">
+<div popover id="dlg-preferences" class="dialog prefs-dialog">
   <%= form_with url: display_project_path(current_project), method: :patch, data: { controller: "form", action: "turbo:submit-end->form#close" } do %>
     <h2>Preferences</h2>
-    <fieldset class="prefs">
+    <div class="prefs-layout">
+    <nav class="prefs-nav" aria-label="Sections">
+      <% sections.each_with_index do |(key, name), i| %>
+        <label class="prefs-tab"><%= radio_button_tag :section, key, i.zero?, id: "pref-section-#{key}" %><%= name %></label>
+      <% end %>
+    </nav>
+    <fieldset class="prefs" data-section="display">
       <legend>Entity rendering</legend>
       <label class="choice"><%= radio_button_tag :mode, "name", render_mode == "name", id: "pref-mode-name" %> Render by prefixed name</label>
       <label class="choice"><%= radio_button_tag :mode, "label", render_mode == "label", id: "pref-mode-label" %> Render by annotation property</label>
@@ -15,18 +23,25 @@
         <% end %>
       </ol>
     </fieldset>
-    <fieldset class="prefs">
+    <fieldset class="prefs" data-section="assistant">
       <legend>Language model</legend>
       <% model = Ontolin::LLM.model(llm_model) %>
       <div class="field"><%= select_tag :model, options_for_select((Ontolin::LLM.models + [model]).uniq, model), id: "pref-model", "aria-label": "Language model" %></div>
       <p class="prefs-note">Used for plain-language edits. From <%= Ontolin::LLM.provider %>; the default is <%= Ontolin::LLM.model %>.</p>
     </fieldset>
-    <fieldset class="prefs">
-      <legend>Appearance</legend>
+    <fieldset class="prefs" data-section="assistant">
+      <legend>Proposed changes</legend>
+      <% [["page", "Show in the page (wide)"], ["chat", "Show in the assistant's pane"]].each do |value, name| %>
+        <label class="choice"><%= radio_button_tag :proposals, value, proposals_in == value, id: "pref-proposals-#{value}" %> <%= name %></label>
+      <% end %>
+    </fieldset>
+    <fieldset class="prefs" data-section="appearance">
+      <legend>Theme</legend>
       <% [["", "Same as system"], %w[light Light], %w[dark Dark]].each do |value, name| %>
         <label class="choice"><%= radio_button_tag :theme, value, theme.to_s == value, id: "pref-theme-#{value.presence || 'system'}" %> <%= name %></label>
       <% end %>
     </fieldset>
+    </div>
     <div class="dialog-foot">
       <button type="button" class="ghost" popovertarget="dlg-preferences" popovertargetaction="hide">Cancel</button>
       <button type="submit" class="primary">Apply</button>

@@ -9,10 +9,16 @@ module ApplicationHelper
     link_to node[:label], e_path(node[:id]), class: css, title: node[:iri], data: { turbo_frame: "main" }
   end
 
-  # Prefixed names in a sentence (archi:Relationships, :Customer) that name a term here become links to it.
+  # How a sentence names a term: by a prefixed name (archi:Relationships, :Customer),
+  # or, for a term without a prefix, by its IRI in angle brackets (<http://example.org/x#Customer>).
+  PREFIXED_NAME = /(?<![\w\/:])(?:[A-Za-z][\w-]*)?:[A-Za-z_][\w-]*/
+  BRACKETED_IRI = /<[A-Za-z][A-Za-z0-9+.-]*:[^<>\s]+>/
+  TERM_IN_TEXT = /(#{BRACKETED_IRI}|#{PREFIXED_NAME})/
+
+  # The names in a sentence that are terms here become links to them.
   def link_terms(text)
     graph = current_project.graph
-    parts = text.to_s.split(/((?<![\w\/:])(?:[A-Za-z][\w-]*)?:[A-Za-z_][\w-]*)/)
+    parts = text.to_s.split(TERM_IN_TEXT)
     safe_join(parts.each_with_index.map do |part, i|
       uri = (current_project.resolve(part) rescue nil) if i.odd?
       uri && graph.has_subject?(uri) ? ref(ontology_view.node(uri)) : part
@@ -20,13 +26,40 @@ module ApplicationHelper
   end
 
   # The assistant's log of one project; it stays in place while moving around that project.
-  def chat_log_id = "chat-log-#{current_project.name}"
+  def chat_log_id
+    "chat-log-#{current_project.name}"
+  end
 
-  def dot(kind) = tag.i(class: "dot #{kind}")
+  def dot(kind)
+    tag.i(class: "dot #{kind}")
+  end
 
   def dot_for(kinds)
     kind = kinds.first.to_s
     dot(kind.include?("property") ? "property" : kind.presence || "other")
+  end
+
+  # A small drawn icon, from the path of its lines.
+  def icon(path)
+    tag.svg(tag.path(d: path), viewBox: "0 0 16 16", width: 14, height: 14, aria: { hidden: true })
+  end
+
+  # A value in a list, with the buttons that edit or remove it at the end of its row.
+  def row_with_tools(content, *tools)
+    safe_join([content, tag.span(safe_join(tools.compact), class: "row-tools")])
+  end
+
+  # Opens the dialog that edits a value.
+  def edit_button(dialog_id)
+    tag.button(icon("M11.3 2.6l2.1 2.1L5.2 12.9l-2.8.7.7-2.8z"), type: "button", class: "link", title: "Edit", aria: { label: "Edit" }, popovertarget: dialog_id)
+  end
+
+  # Proposes the op that removes a value; like every edit, it comes back as a diff to approve.
+  def remove_button(op, summary)
+    return unless op
+    button_to(project_review_path(current_project), class: "link danger", title: "Remove", aria: { label: "Remove" }, params: { op: op, summary: summary }) do
+      icon("M4 4l8 8M12 4l-8 8")
+    end
   end
 
   # An RDF term: literal, named term, or blank node.

@@ -1,7 +1,7 @@
 class ApplicationController < ActionController::Base
   include OntologyContext
 
-  helper_method :current_project, :current_project?, :project_name, :project_names, :ui_lang, :render_mode, :label_props, :llm_model, :theme, :scope, :ontology_view, :outline
+  helper_method :proposals_in, :current_project, :current_project?, :project_name, :project_names, :ui_lang, :render_mode, :label_props, :llm_model, :theme, :scope, :ontology_view, :outline
 
   rescue_from Ontolin::Error do |e|
     if request.get?
@@ -13,9 +13,13 @@ class ApplicationController < ActionController::Base
 
   private
 
-  def current_project? = project_name.present?
+  def current_project?
+    project_name.present?
+  end
 
-  def render_mode = cookies[:render] == "label" ? "label" : "name"
+  def render_mode
+    cookies[:render] == "label" ? "label" : "name"
+  end
 
   # Kept per browser as "project/ontology"; it holds only while that project is open.
   def scope
@@ -24,10 +28,19 @@ class ApplicationController < ActionController::Base
     @scope = (current_project.ontology(name) if project == project_name && name)
   end
 
-  # "light" or "dark"; nil follows the system.
-  def theme = cookies[:theme].to_s[/\A(light|dark)\z/]
+  # Where proposed changes are shown: "page" (the main pane, where a diff has room) or "chat" (the assistant's log).
+  def proposals_in
+    cookies[:proposals] == "chat" ? "chat" : "page"
+  end
 
-  def llm_model = cookies[:model].to_s[Ontolin::LLM::MODEL_ID]
+  # "light" or "dark"; nil follows the system.
+  def theme
+    cookies[:theme].to_s[/\A(light|dark)\z/]
+  end
+
+  def llm_model
+    cookies[:model].to_s[Ontolin::LLM::MODEL_ID]
+  end
 
   # Stored as IRIs, so the same choice works in every project.
   def label_props

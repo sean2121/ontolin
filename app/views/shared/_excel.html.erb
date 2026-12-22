@@ -1,0 +1,18 @@
+<%# The taxonomy as an Excel workbook: one row per concept, one column per property (see Ontolin::Spreadsheet). %>
+<div popover id="dlg-excel" class="dialog">
+  <%= form_with url: project_spreadsheet_path(current_project), multipart: true, data: { controller: "form", action: "turbo:submit-end->form#close" } do %>
+    <h2>Concepts in Excel</h2>
+    <p class="prefs-note">
+      <%= link_to "Download the workbook", project_spreadsheet_path(current_project, format: :xlsx), class: "link", data: { turbo: false } %>:
+      one row per concept, with its labels, definition, broader concepts and schemes. Edit it in Excel and import it here.
+    </p>
+    <div class="fields">
+      <label class="field"><span>Workbook (.xlsx)</span><%= file_field_tag :file, id: "excel-file", accept: ".xlsx", required: true %></label>
+    </div>
+    <p class="prefs-note">A cell replaces the values of its property, an empty cell removes them, a row with a new id adds a concept. Rows and columns that are not in the workbook stay as they are. Undo takes the import back.</p>
+    <div class="dialog-foot">
+      <button type="button" class="ghost" popovertarget="dlg-excel" popovertargetaction="hide">Cancel</button>
+      <button type="submit" class="primary">Import</button>
+    </div>
+  <% end %>
+</div>

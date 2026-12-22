@@ -7,12 +7,18 @@ module OntologyContext
 
   private
 
-  def data_dir = Rails.configuration.x.data_dir
+  def data_dir
+    Rails.configuration.x.data_dir
+  end
 
-  def project_names = Ontolin::Project.list(data_dir)
+  def project_names
+    Ontolin::Project.list(data_dir)
+  end
 
   # The project named in the URL: /projects/:id, or /projects/:project_id/... for what belongs to it.
-  def project_name = params[:project_id] || (params[:id] if controller_name == "projects")
+  def project_name
+    params[:project_id] || (params[:id] if controller_name == "projects")
+  end
 
   def current_project
     @current_project ||= Ontolin::Project.open(data_dir, project_name)
@@ -24,19 +30,29 @@ module OntologyContext
   end
 
   # "name" shows prefixed names (as Protégé does), "label" shows labels.
-  def render_mode = "name"
+  def render_mode
+    "name"
+  end
 
   # Annotation properties labels are taken from, in order; nil means the default (skos:prefLabel, rdfs:label).
-  def label_props = nil
+  def label_props
+    nil
+  end
 
   # The language model the reader chose for plain-language edits; nil means the configured default.
-  def llm_model = nil
+  def llm_model
+    nil
+  end
 
   # The one ontology of the project being worked in; nil means all of them.
-  def scope = nil
+  def scope
+    nil
+  end
 
   # Where edits are planned: new terms without a prefix go to the ontology in scope.
-  def edit_project = current_project.scoped(scope)
+  def edit_project
+    current_project.scoped(scope)
+  end
 
   def ontology_view
     Ontolin::View.new(current_project, lang: ui_lang, render: render_mode, label_props: label_props, scope: scope)
@@ -44,6 +60,11 @@ module OntologyContext
 
   def outline
     current_project.memo([:outline, ui_lang, render_mode, label_props, scope&.name]) { Outline.new(ontology_view) }
+  end
+
+  # What the checks find in the project: the SKOS checks of the vocabulary, then the SHACL validation of the data.
+  def checks
+    [Ontolin::SkosCheck.new(current_project), Ontolin::ShaclCheck.new(current_project)]
   end
 
   # The terms of this project among the ids an answer names.

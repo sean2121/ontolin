@@ -14,9 +14,12 @@ export default class extends Controller {
 
   reset(event) { if (event.detail.success) this.element.reset() }
 
-  // A sent form that stays on the page (an applied proposal in the assistant's log) cannot be sent twice.
+  // An approved proposal cannot be sent twice. One shown in the assistant's log leaves it, unless it answers
+  // something the reader wrote: that one stays as part of the conversation, folded to a line (.done).
   done(event) {
     if (!event.detail.success) return
+    const message = this.element.closest(".msg")
+    if (message && !message.dataset.user) return message.remove()
     this.element.classList.add("done")
     for (const control of this.element.querySelectorAll("button, input")) control.disabled = true
   }

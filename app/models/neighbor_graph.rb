@@ -15,10 +15,21 @@ class NeighborGraph
   BUS = 18           # distance from a row to the line that joins it
 
   Box = Struct.new(:x, :y, :w, :h, :node, :more) do
-    def cx = x + w / 2.0
-    def cy = y + h / 2.0
-    def bottom = y + h
-    def right = x + w
+    def cx
+      x + w / 2.0
+    end
+
+    def cy
+      y + h / 2.0
+    end
+
+    def bottom
+      y + h
+    end
+
+    def right
+      x + w
+    end
   end
   Link = Struct.new(:box, :prop, :path, :label_x, :label_y)
 
@@ -49,8 +60,13 @@ class NeighborGraph
     join_rows
   end
 
-  def instance? = @instance
-  def full? = @full
+  def instance?
+    @instance
+  end
+
+  def full?
+    @full
+  end
 
   private
 
@@ -111,5 +127,7 @@ class NeighborGraph
   public
 
   # Lines that end in the hollow "is a" arrowhead: one at each term above, one under this term for the terms below.
-  def heads = [*@up_heads, *@down_head]
+  def heads
+    [*@up_heads, *@down_head]
+  end
 end

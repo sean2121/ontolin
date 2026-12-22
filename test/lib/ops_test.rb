@@ -3,6 +3,7 @@ require "tmpdir"
 
 class OpsTest < Minitest::Test
   def setup
+    Ontolin.store.reset!
     @dir = Dir.mktmpdir
     FileUtils.cp(Rails.root.join("test/fixtures/files/sample.ttl"), File.join(@dir, "s.ttl"))
     @p = Ontolin::Project.open(@dir, "s")
@@ -13,7 +14,9 @@ class OpsTest < Minitest::Test
     FileUtils.rm_rf(@dir)
   end
 
-  def op(action, **f) = { "action" => action }.merge(f.transform_keys(&:to_s))
+  def op(action, **f)
+    { "action" => action }.merge(f.transform_keys(&:to_s))
+  end
 
   def test_resolve_and_compact
     assert_equal "http://example.org/sample#Customer", @p.resolve("Customer").to_s
@@ -31,6 +34,33 @@ class OpsTest < Minitest::Test
     ])
     assert_empty changes.flat_map(&:warnings)
     assert_includes Ontolin::Ops.to_json_changes(@p, changes)[1][:add], ':corporateNumber <http://www.w3.org/2000/01/rdf-schema#range> xsd:string .'.sub("<http://www.w3.org/2000/01/rdf-schema#range>", "rdfs:range")
+  end
+
+  def test_a_new_term_under_an_existing_id_is_refused
+    changes, = Ontolin::Ops.plan(@p, [
+      op("add_class", subject: "Customer", text: "Client"),
+      op("add_concept", subject: "Customer", text: "Client"),
+      op("add_scheme", subject: "Customer", text: "Clients")
+    ])
+    changes.each do |change|
+      assert_match(/:Customer already exists/, change.warnings.join)
+      assert_empty change.add
+    end
+  end
+
+  def test_a_concept_without_an_id_is_numbered
+    changes, graph = Ontolin::Ops.plan(@p, [
+      op("add_scheme", text: "Regions"),
+      op("add_concept", target: "S0001", text: "East"),
+      op("add_concept", target: "S0001", text: "West"),
+      op("add_concept", target: "S0001")
+    ])
+    assert_equal %w[S0001 C0001 C0002], changes.first(3).map { |change| change.op["subject"] }
+    assert graph.has_statement?(RDF::Statement(@p.resolve("C0002"), Ontolin::SKOS.topConceptOf, @p.resolve("S0001")))
+    assert_match(/give an id or a label/, changes.last.warnings.join)
+    Ontolin::Ops.apply(@p, [op("add_concept", subject: "C0007", text: "North")])
+    changes, = Ontolin::Ops.plan(@p, [op("add_concept", text: "South")])
+    assert_equal "C0008", changes.first.op["subject"]
   end
 
   def test_unknown_reference_warns
@@ -111,6 +141,22 @@ class OpsTest < Minitest::Test
     assert_equal [[":Sweet"], [":Hot"], [":Medium"]], disjoint
   end
 
+  def test_redo_makes_an_undone_edit_again_until_a_new_edit
+    Ontolin::Ops.apply(@p, [op("add_class", subject: "Vip", target: "Customer")])
+    Ontolin::Ops.apply(@p, [op("add_class", subject: "Guest", target: "Customer")])
+    @p.undo
+    @p.undo
+    refute @p.defined?(@p.resolve("Vip"))
+    @p.redo
+    assert @p.defined?(@p.resolve("Vip"))
+    refute @p.defined?(@p.resolve("Guest"))
+    @p.undo
+    refute @p.defined?(@p.resolve("Vip"))
+    @p.redo
+    Ontolin::Ops.apply(@p, [op("add_class", subject: "Other", target: "Customer")])
+    assert_raises(Ontolin::Error) { @p.redo }
+  end
+
   def test_rename_moves_all_triples_and_undo_restores
     Ontolin::Ops.apply(@p, [op("rename", subject: "Customer", target: "Client")])
     @p.flush
@@ -183,6 +229,23 @@ class OpsTest < Minitest::Test
     pizza = v.tree("class").first[:children].find { |n| n[:id] == ":Pizza" }
     assert_equal [":Cheesey"], pizza[:children].map { |n| n[:id] }
     assert_equal [":Pizza"], v.entity(pz.resolve("Cheesey"))[:path].drop(1).map { |n| n[:id] }
+  end
+
+  # Many expressions: enough lookups that a predicate is fetched whole, and blank nodes are found in what was fetched.
+  def test_class_expressions_of_many_classes
+    classes = (1..40).map do |i|
+      ":C#{i} a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :has ; owl:allValuesFrom [ a owl:Class ; owl:unionOf ( :A#{i} :B#{i} ) ] ] ."
+    end
+    File.write(File.join(@dir, "many.ttl"), <<~TTL)
+      @prefix : <http://ex.org/m#> . @prefix owl: <http://www.w3.org/2002/07/owl#> . @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+      #{classes.join("\n")}
+    TTL
+    many = Ontolin::Project.open(@dir, "many")
+    v = Ontolin::View.new(many)
+    text = ->(ts) { ts.map { |t| t[:kw] || t[:text] || t[:literal] || t[:label] }.join(" ") }
+    (1..40).each do |i|
+      assert_equal ["has only ( A#{i} or B#{i} )"], v.axioms(many.resolve("C#{i}"))[:subclass_of].map(&text)
+    end
   end
 
   def test_label_mode_uses_preferred_languages_only

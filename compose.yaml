@@ -6,7 +6,11 @@ services:
       - "${PORT:-4567}:4567"
     volumes:
       - ./data:/app/data
+    depends_on:
+      - oxigraph
     environment:
+      - OXIGRAPH_URL=http://oxigraph:7878
+      - SPARQL_LOG # 1: print every SPARQL query and update, with its time
       - LLM_PROVIDER
       - OPENAI_API_KEY
       - OPENAI_BASE_URL
@@ -16,3 +20,14 @@ services:
     env_file:
       - path: .env
         required: false
+  # The triples: each Turtle file of a project is one named graph here. The files stay the source;
+  # this volume can be thrown away, and is filled again from them.
+  oxigraph:
+    image: ghcr.io/oxigraph/oxigraph:latest
+    command: serve --location /data --bind 0.0.0.0:7878
+    volumes:
+      - oxigraph:/data
+    ports: # SPARQL at /query (and /update: no login, so only on this machine)
+      - "127.0.0.1:${OXIGRAPH_PORT:-7878}:7878"
+volumes:
+  oxigraph:

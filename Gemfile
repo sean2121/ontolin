@@ -18,6 +18,12 @@ gem "stimulus-rails"
 # RDF graph and Turtle reader/writer
 gem "rdf", "~> 3.3"
 gem "rdf-turtle", "~> 3.3"
+# SHACL validation (data against shapes)
+gem "shacl", "~> 0.4"
+# Excel files: caxlsx writes them, roo reads them (taxonomy import and export)
+gem "caxlsx", "~> 4.2"
+gem "roo", "~> 2.10"
+gem "csv" # roo loads it; no longer a default gem from Ruby 3.4
 # Claude API (OpenAI-compatible servers are called over plain HTTP)
 gem "anthropic", "~> 2.21"
 
@@ -36,6 +42,9 @@ group :development, :test do
 
   # Audits gems for known security defects (use config/bundler-audit.yml to ignore issues)
   gem "bundler-audit", require: false
+
+  # Style rules (.rubocop.yml)
+  gem "rubocop", require: false
 end
 
 group :development do

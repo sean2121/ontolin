@@ -8,6 +8,50 @@
     </svg>
     Ontolin
   <% end %>
+  <%# The menus, as an editor has them. Each is a <details>; sharing a name, one is open at a time. %>
+  <nav class="menubar" aria-label="Menu" data-controller="menu" data-action="click@window->menu#closeOutside">
+    <details class="menu" name="menubar">
+      <summary class="bar-btn">File</summary>
+      <div class="menu-items" data-action="click->menu#close">
+        <button class="menu-item" popovertarget="dlg-project">New project…</button>
+        <% if current_project? %>
+          <hr>
+          <button class="menu-item" popovertarget="dlg-ontology">New ontology…</button>
+          <button class="menu-item" popovertarget="dlg-import">Import ontology…</button>
+          <%# The whole project, laid out as its folder. One file is exported from the list of ontologies on the project page. %>
+          <%= link_to "Export (.zip)", export_project_path(current_project, format: :zip), class: "menu-item", data: { turbo: false } %>
+          <button class="menu-item" popovertarget="dlg-excel">Excel…</button>
+        <% end %>
+      </div>
+    </details>
+    <% if current_project? %>
+      <details class="menu" name="menubar">
+        <summary class="bar-btn">Edit</summary>
+        <div class="menu-items" data-action="click->menu#close">
+          <%= button_to "Undo", undo_project_changes_path(current_project), class: "menu-item" %>
+          <%= button_to "Redo", redo_project_changes_path(current_project), class: "menu-item", title: "Make the change that Undo took back again" %>
+        </div>
+      </details>
+      <details class="menu" name="menubar">
+        <summary class="bar-btn">View</summary>
+        <div class="menu-items" data-action="click->menu#close">
+          <% { "name" => "Show names", "label" => "Show labels" }.each do |mode, text| %>
+            <%= button_to text, display_project_path(current_project), method: :patch, params: { mode: mode },
+                  class: "menu-item#{" checked" if render_mode == mode}", "aria-pressed": render_mode == mode %>
+          <% end %>
+        </div>
+      </details>
+      <details class="menu" name="menubar">
+        <summary class="bar-btn">Tools</summary>
+        <div class="menu-items" data-action="click->menu#close">
+          <%= link_to "Check", project_validation_path(current_project), class: "menu-item", title: "Check the vocabulary (SKOS) and the data (SHACL)", data: { turbo_frame: "main" } %>
+          <hr>
+          <button class="menu-item" popovertarget="dlg-preferences">Preferences…</button>
+        </div>
+      </details>
+    <% end %>
+  </nav>
+  <span class="spacer"></span>
   <% names = project_names %>
   <% if names.any? %>
     <%= form_with url: root_path, method: :get, data: { controller: "form" } do %>
@@ -20,15 +64,5 @@
       <%= select_tag :ontology, options_for_select([["All ontologies", ""]] + current_project.ontologies.map { |o| [o.location, o.name] }, scope&.name),
             id: "scope", class: "project", "aria-label": "Ontology", data: { action: "change->form#submit" } %>
     <% end %>
-  <% end %>
-  <button class="bar-btn" popovertarget="dlg-project">New project</button>
-  <span class="spacer"></span>
-  <% if current_project? %>
-    <nav class="bar-tools">
-      <%= button_to "Undo", undo_project_changes_path(current_project), class: "bar-btn" %>
-      <button class="bar-btn" popovertarget="dlg-import">Import</button>
-      <%= link_to "Export .ttl", export_project_path(current_project, format: :ttl), class: "bar-btn", data: { turbo: false } %>
-      <button class="bar-btn" popovertarget="dlg-preferences">Preferences</button>
-    </nav>
   <% end %>
 </header>

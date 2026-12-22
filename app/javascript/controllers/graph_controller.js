@@ -4,7 +4,8 @@ import { Controller } from "@hotwired/stimulus"
 export default class extends Controller {
   static targets = ["view", "canvas"]
 
-  connect() { this.x = this.y = 0 }
+  // The term is in the middle of the drawing: a drawing wider than its frame starts centred on it.
+  connect() { this.center() }
 
   grab(event) {
     if (event.button !== 0) return
@@ -37,8 +38,14 @@ export default class extends Controller {
     if (this.y !== before) { event.preventDefault(); this.show() }
   }
 
-  enlarge() { this.element.classList.toggle("large"); this.place(0, 0) }
-  shrink() { this.element.classList.remove("large"); this.place(0, 0) }
+  enlarge() { this.element.classList.toggle("large"); this.center() }
+  shrink() { this.element.classList.remove("large"); this.center() }
+
+  center() {
+    this.place(0, 0)
+    const view = this.viewTarget.getBoundingClientRect(), canvas = this.size
+    if (canvas.width > view.width) this.place(view.left + view.width / 2 - (canvas.left + canvas.width / 2), 0)
+  }
 
   place(x, y, keep = 0) {
     const view = this.viewTarget, canvas = this.size
