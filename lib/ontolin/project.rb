@@ -181,6 +181,14 @@ module Ontolin
       Store::Overlay.new(graph)
     end
 
+    # A read-only SPARQL query over every ontology of the project, read as one graph; each is also a named
+    # graph. The project's prefixes need not be declared. FROM and SERVICE are refused: the data is this project's.
+    def sparql(text)
+      raise Error, "FROM and SERVICE are not used here: a query reads this project's ontologies" if text.match?(/\b(FROM|SERVICE)\b/i)
+      prologue = prefixes.map { |prefix, ns| "PREFIX #{prefix}: <#{ns}>\n" }.join
+      store.sparql(@ontologies.map(&:iri), prologue + text)
+    end
+
     # Prefixes for reading and writing terms: the main ontology's own, then those of the others.
     # Another ontology's default namespace goes by its file name (eo:EnterpriseObject).
     def prefixes

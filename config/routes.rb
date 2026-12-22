@@ -18,6 +18,7 @@ Rails.application.routes.draw do
     resources :trees, only: :show # one level of a sidebar tree; id is the tab
     resource :search, only: :show
     resource :validation, only: :show # what the SKOS checks find
+    resource :query, only: :show # a read-only SPARQL query and its answer
     resource :spreadsheet, only: %i[show create] # the taxonomy as an Excel workbook: download, and import
     resource :review, only: %i[create destroy] # proposed changes, shown as a diff before they are applied
     resources :changes, only: :create do
